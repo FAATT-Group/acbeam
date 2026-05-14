@@ -9,6 +9,10 @@
 %   ├── medições\
 %   └── resultados\
 
+clc
+clear all
+close all
+
 %% 1. Obter struct com todos os defaults
 cfg = acbeam.config.default();
 
@@ -23,7 +27,7 @@ cfg.physics.U          = 30;
 % Frequências — mesma configuração do InputDataFile_r2025
 cfg.freq.BlockOverlap  = 0.75;
 cfg.freq.SampleRate = 51200;
-cfg.freq.nfft = 2^12;
+cfg.freq.nfft = 2^14;
 
 
 % Malha — geometria do túnel

@@ -30,7 +30,7 @@ classdef config
 %     InputDataFile_r2025.m — USP Sao Carlos / Silent Aircraft Project
 %
 %   % ------------------------------------------------------------------ %
-%   % Add your references here:                                           %
+%   %  references here:                                                   %
 %   %                                                                     %
 %   %                                                                     %
 %   %                                                                     %
@@ -189,7 +189,7 @@ classdef config
             fres = fs/cfg.freq.nfft;
             fmax = cfg.freq.fRange(2);
 
-            NumberOfBlocks = floor((NumberOfSamples - BlockSize*Overlap)/(BlockSize - Overlap*BlockSize));
+            % NumberOfBlocks = floor((NumberOfSamples - BlockSize*Overlap)/(BlockSize - Overlap*BlockSize));
 
             if isinf(fmax), fmax = fs / 2; end
 
