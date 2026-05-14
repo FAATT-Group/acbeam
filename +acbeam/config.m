@@ -39,6 +39,7 @@ classdef config
 % Features:
 % - Adicionar métodos para calcular: número de blocos, resolução em
 % frequência
+
     methods (Static)
 
         function cfg = default()
@@ -163,7 +164,74 @@ classdef config
                                               %   0       = automatic (default)
                                               %   [lo hi] = fixed, e.g. [33 55]
         end
+        
+        function nblocks = numberOfBlocks(cfg, nsamples)
+        % NUMBEROFBLOCKS  Returns the number of ensemble blocks given signal length.
+        %
+        %   nblocks = acbeam.config.numberOfBlocks(cfg, nsamples)
+        %
+        %   Computes the number of overlapping blocks that fit in a signal
+        %   of length nsamples, using cfg.freq.nfft and cfg.freq.BlockOverlap.
+        %
+        %   Example:
+        %     cfg.freq.nfft         = 16384;
+        %     cfg.freq.BlockOverlap = 0.75;
+        %     nblocks = acbeam.config.numberOfBlocks(cfg, 51200*60);
+ 
+            BlockSize = cfg.freq.nfft;          % FFT block size [samples]
+            Overlap   = cfg.freq.BlockOverlap;  % overlap fraction [0-1]
+            nblocks   = floor((nsamples - BlockSize * Overlap) / ...
+                              (BlockSize - Overlap * BlockSize));
+        end
 
+        function fres = freqResolution(cfg)
+        % FREQRESOLUTION  Returns the frequency resolution in Hz.
+        %
+        %   fres = acbeam.config.freqResolution(cfg)
+        %
+        %   Computes the frequency bin width from SampleRate and nfft.
+        %
+        %   Example:
+        %     cfg.freq.SampleRate = 51200;
+        %     cfg.freq.nfft       = 16384;
+        %     fres = acbeam.config.freqResolution(cfg);
+        %     % fres = 3.125 Hz
+ 
+            fres = cfg.freq.SampleRate / cfg.freq.nfft;
+        end
+
+        function fvec = freqVector(cfg)
+        % FREQVECTOR  Returns the frequency vector filtered by cfg.freq.fRange.
+        %
+        %   fvec = acbeam.config.freqVector(cfg)
+        %
+        %   Builds the full one-sided frequency vector from nfft and SampleRate,
+        %   then retains only the bins that fall within cfg.freq.fRange.
+        %   This vector is ready to be passed directly to the CSM computation.
+        %
+        %   Example:
+        %     cfg.freq.SampleRate = 51200;
+        %     cfg.freq.nfft       = 16384;
+        %     cfg.freq.fRange     = [500 8000];
+        %     fvec = acbeam.config.freqVector(cfg);
+        %     % fvec: 500, 503.125, ..., 8000  Hz
+        
+            fs   = cfg.freq.SampleRate;
+            nfft = cfg.freq.nfft;
+        
+            % full one-sided frequency vector (DC to Nyquist)
+            fvec = (0 : nfft/2) * (fs / nfft);
+        
+            % resolve upper bound: Inf -> Nyquist
+            flo = cfg.freq.fRange(1);
+            fhi = cfg.freq.fRange(2);
+            if isinf(fhi)
+                fhi = fs / 2;
+            end
+        
+            % retain only bins within [flo, fhi]
+            fvec = fvec(fvec >= flo & fvec <= fhi);
+        end
 
         function validate(cfg)
         % VALIDATE  Checks configuration struct consistency.
@@ -186,10 +254,8 @@ classdef config
         function print(cfg)
         % PRINT  Displays a formatted configuration summary in the Command Window.
             fs = cfg.freq.SampleRate;
-            fres = fs/cfg.freq.nfft;
+            fres = acbeam.config.freqResolution(cfg);
             fmax = cfg.freq.fRange(2);
-
-            % NumberOfBlocks = floor((NumberOfSamples - BlockSize*Overlap)/(BlockSize - Overlap*BlockSize));
 
             if isinf(fmax), fmax = fs / 2; end
 
