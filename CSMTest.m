@@ -3,8 +3,11 @@ clc
 clear all
 close all
 %% Load data
-data = load('9x47_4000rpm.mat');
-CSMb = load("CSM_51200Hz_0_3.125_1600_1603.125_3.125_2000_2003.125_3.125_10000_Hz_Overlap_0.75_9x47_4000rpm.mat");
+dataPath = fullfile("examples/CSM/");
+dataFileName = '9x47_4000rpm.mat'; 
+CSMbFileName = "CSM_51200Hz_0_3.125_1600_1603.125_3.125_2000_2003.125_3.125_10000_Hz_Overlap_0.75_9x47_4000rpm.mat"; 
+data = load(fullfile(dataPath, dataFileName));
+CSMb = load(fullfile(dataPath, CSMbFileName));
 CSMb = CSMb.CSM;
 dt = data.Signal_00.x_values.increment;
 nmics = 24;
@@ -23,15 +26,15 @@ pp = cell(1,length(names));
 for i=1:length(names)
     pp{i} = data.(names{i}).y_values.values';
 end
-pp = cell2mat(pp);
+pp = gpuArray(cell2mat(pp));
 pp_H = pp';
 %% Compute CSM
-
 [CSMval, freq] = cpsd(pp, pp, win, noverlap, nfft, fs,'mimo');
 pos = find(freq <= 10000);
 freq = freq(pos);
 CSMval = CSMval(pos, :, :);
 CSMval = permute(CSMval, [2 3 1]);%ijk -> kij
+CSMval = CSMval.*10^(-0.6);
 %% Check
 % for i =1:size(CSMval,1)
 %     a = squeeze(CSMval(i,:, :));
@@ -40,9 +43,9 @@ CSMval = permute(CSMval, [2 3 1]);%ijk -> kij
 %     fprintf('Cond is %s for index %d\n', char(string(cond)), i)
 % end
 %% Correct CSM data phase
-for i=1:size(CSMval,3)
-    CSMval(:, :, i) = CSMval(:, :, i) + CSMval(:, :, i)' - eye(24).*CSMval(:,:, i);
-end
+% for i=1:size(CSMval,3)
+%     CSMval(:, :, i) = CSMval(:, :, i) + CSMval(:, :, i)' - eye(24).*CSMval(:,:, i);
+% end
 
 % CSMval = cell(nmics, nmics);
 % for i=1:nmics
@@ -57,10 +60,13 @@ close all
 mics = 1:24;
 [X, Y] = meshgrid(mics, mics);
 
-i =10;
+i =200;
 
 plotCSMmy = log10(abs(CSMval(:, :, i)));
 plotCSM = log10(abs(CSMb(:, :,i)));
+
+plotCSMmy = abs(CSMval(:, :, i));
+plotCSM = abs(CSMb(:, :,i));
 
 limits_max = [max(plotCSMmy, [], 'all' ) max(plotCSM, [], "all")];
 limits_min = [min(plotCSMmy, [], "all") min(plotCSM, [], "all")];
@@ -70,27 +76,34 @@ limits_max = gather(limits_max);
 
 figure(Position=[100 100 1500 500])
 
-subplot(1, 3, 1)
-sgtitle(sprintf('Frequency = %.2f Hz', freq(i)));
+% subplot(1, 3, 1)
+% sgtitle(sprintf('Frequency = %.2f Hz', freq(i)));
+semilogy(diag(plotCSMmy))
+hold on
+semilogy(diag(plotCSM))
+hold off
+xlabel('mics')
+ylabel('Pa^2/Hz')
 % contourf(X,Y, plotCSMmy)
-surf(X, Y, plotCSMmy)
-c1 = colorbar;
-c1.Limits = [min(limits_min) max(limits_max)];
-title('My CSM')
-
-subplot(1, 3, 2)
+% % surf(X, Y, plotCSMmy)
+% c1 = colorbar;
+% c1.Limits = [min(limits_min) max(limits_max)];
+% title('My CSM')
+% 
+% subplot(1, 3, 2)
 % contourf(X,Y, plotCSM)
-surf(X,Y, plotCSM)
-
-c2 = colorbar;
-c2.Limits = [min(limits_min) max(limits_max)];
-title('CSM')
-
+% % surf(X,Y, plotCSM)
+% 
+% c2 = colorbar;
+% c2.Limits = [min(limits_min) max(limits_max)];
+% title('CSM')
+% 
+% % subplot(1, 3, 3)
+% % Plot the difference between the two CSMs
 % subplot(1, 3, 3)
-% Plot the difference between the two CSMs
-subplot(1, 3, 3)
-plotDiff = log10(abs(CSMval(:, :, i) -  CSMb(:, :,i)));
-surf(X, Y, plotDiff)
-c3 = colorbar;
-% c3.Limits = [min(plotDiff, [], 'all') max(plotDiff, [], 'all')];
-title('Difference CSM')
+% plotDiff = log10(abs(CSMval(:, :, i) -  CSMb(:, :,i)));
+% contourf(X,Y, plotCSM)
+% % surf(X, Y, plotDiff)
+% c3 = colorbar;
+% % c3.Limits = [min(plotDiff, [], 'all') max(plotDiff, [], 'all')];
+% title('Difference CSM')
