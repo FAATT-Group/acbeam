@@ -17,6 +17,9 @@
 .nfs*
 
 ### MATLAB ###
+# Data
+*.mat
+*.fig
 # Windows default autosave extension
 *.asv
 
