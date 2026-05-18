@@ -3,7 +3,7 @@ function build(run_file,cfg)
     %   Detailed explanation goes here
     arguments (Input)
         run_file string
-        cfg struct
+        cfg acbeam.config
     end
     
     %% Paths

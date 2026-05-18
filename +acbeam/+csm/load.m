@@ -3,7 +3,7 @@ function CSM = load(run_file,cfg, k)
     %   Detailed explanation goes here
     arguments (Input)
         run_file string
-        cfg struct
+        cfg acbeam.config
         k int16 = 0
     end
     
