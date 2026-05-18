@@ -14,7 +14,7 @@ clear all
 close all
 
 %% 1. Obter struct com todos os defaults
-cfg = acbeam.config.default();
+cfg = acbeam.config();
 
 %% 2. Sobrescrever apenas o que muda no seu caso
 % (tudo que não for sobrescrito usa o valor padrão documentado)
