@@ -69,7 +69,7 @@ classdef config
             cfg.freq.fRange       = [0 Inf]; % frequency range to retain             [Hz]
                                               % Inf = Nyquist (SampleRate / 2)
                                               % applied BEFORE CSM computation
-            
+            cfg.freq.window = 'hanning';    % Window applied in psd estimation. Exemples: rectwin (rectangular), hanning, hann, hamming
                                               
 
             % ----------------------------------------------------------
