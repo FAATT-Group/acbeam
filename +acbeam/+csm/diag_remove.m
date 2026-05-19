@@ -1,12 +1,52 @@
-function CSM_krd = diag_remove(CSM_k)
-%REMOVE_DIAGONAL Summary of this function goes here
-%   Detailed explanation goes here
-arguments (Input)
-    CSM_k (:, :) double
-end
+function CSM_rd = diag_remove(CSM_k)
+% ACBEAM.CSM.DIAG_REMOVE  Removes the main diagonal of a cross-spectral matrix.
+%
+% USAGE
+%   CSM_rd = acbeam.csm.diag_remove(CSM_k)
+%
+% DESCRIPTION
+%   Zeros the main diagonal of the CSM, which corresponds to the
+%   auto-power spectra of each microphone. Removing the diagonal
+%   suppresses incoherent noise contributions (e.g. electronic noise,
+%   self-noise) that are uncorrelated between microphones, improving
+%   the signal-to-noise ratio of the beamforming map.
+%
+%   The operation is performed as an element-wise multiplication with
+%   the off-diagonal mask (1 - eye), which is equivalent to but faster
+%   than diag(diag(CSM)) for large matrices, as it avoids intermediate
+%   vector allocations and is fully vectorized.
+%
+% INPUT
+%   CSM_k   (:,:) double   cross-spectral matrix for a single frequency
+%                          slice [M x M], may be complex
+%
+% OUTPUT
+%   CSM_rd  (:,:) double   CSM with main diagonal zeroed [M x M]
+%
+% NOTES
+%   - Call this function inside the beamforming frequency loop, after
+%     loading each frequency slice with acbeam.csm.load.
+%   - Only applied when cfg.proc.DiagonalRemove = 1.
+%   - Compatible with gpuArray inputs — no gather required before calling.
+%
+% EXAMPLE
+%   CSM_k  = acbeam.csm.load('data/run01.mat', cfg, k);
+%   CSM_rd = acbeam.csm.diag_remove(CSM_k);
+%
+% SEE ALSO
+%   acbeam.csm.build, acbeam.csm.load, acbeam.csm.coherence_weighting
 
-arguments (Output)
-    CSM_krd
-end
-CSM_krd = CSM_k - eye(size(CSM_k)).*CSM_k;
+    arguments (Input)
+        CSM_k (:,:) double   % [M x M] cross-spectral matrix (complex)
+    end
+
+    arguments (Output)
+        CSM_rd (:,:) double
+    end
+
+    % Element-wise removal of the main diagonal.
+    % Equivalent to CSM_k - diag(diag(CSM_k)) but avoids intermediate
+    % allocations — faster for large M and compatible with gpuArray.
+    CSM_rd = CSM_k .* (1 - eye(size(CSM_k, 1)));
+
 end

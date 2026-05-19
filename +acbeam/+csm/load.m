@@ -1,25 +1,86 @@
-function CSM = load(run_file,cfg, k)
-    %LOAD Summary of this function goes here
-    %   Detailed explanation goes here
+function CSM = load(run_file, cfg, k)
+% ACBEAM.CSM.LOAD  Loads a precomputed CSM from disk.
+%
+% USAGE
+%   CSM = acbeam.csm.load(run_file, cfg)      load full CSM [M x M x Nf]
+%   CSM = acbeam.csm.load(run_file, cfg, k)   load single frequency slice [M x M]
+%
+% DESCRIPTION
+%   Resolves the CSM file path from run_file and cfg (using the same
+%   naming convention as acbeam.csm.build), then loads either the full
+%   matrix or a single frequency slice k.
+%
+%   When k > 0, uses MATLAB's matfile() for partial loading — only the
+%   requested slice is read from disk, avoiding loading the full [M x M x Nf]
+%   matrix into memory. This is the recommended pattern inside the
+%   beamforming frequency loop.
+%
+%   When k = 0 (default), the full CSM is loaded into memory. Use this
+%   when processing all frequencies at once or when memory allows.
+%
+% INPUT
+%   run_file   (1,1) string        full path to the original raw data .mat
+%                                  used to resolve the CSM file path
+%   cfg        (1,1) acbeam.config configuration object
+%   k          (1,1) int16         frequency slice index (1-based)
+%                                    0 = load full CSM (default)
+%                                    k > 0 = load only slice k → [M x M]
+%
+% OUTPUT
+%   CSM        double              [M x M x Nf] if k=0, [M x M] if k>0
+%
+% EXAMPLE
+%   cfg = acbeam.config();
+%   cfg.freq.SampleRate   = 51200;
+%   cfg.freq.BlockOverlap = 0.75;
+%
+%   % load full CSM
+%   CSM = acbeam.csm.load('data/run01.mat', cfg);
+%
+%   % load frequency by frequency inside beamforming loop
+%   fvec = cfg.freqVector;
+%   for k = 1:numel(fvec)
+%       CSM_k = acbeam.csm.load('data/run01.mat', cfg, k);
+%       % ... beamforming at frequency fvec(k)
+%   end
+%
+% SEE ALSO
+%   acbeam.csm.build, acbeam.csm.diag_remove, acbeam.csm.coherence_weighting
+
     arguments (Input)
-        run_file string
-        cfg acbeam.config
-        k int16 = 0
+        run_file (1,1) string  {mustBeFile}
+        cfg      (1,1) acbeam.config
+        k        (1,1) int16   = int16(0)    % default: load full CSM
     end
-    
+
     arguments (Output)
         CSM double
     end
-    fs = cfg.freq.SampleRate;
-    Overlap = cfg.freq.BlockOverlap;
+
+    % ------------------------------------------------------------------
+    % Resolve CSM file path (mirrors naming convention in build.m)
+    % ------------------------------------------------------------------
     [filepath, name, ~] = fileparts(run_file);
-    dirpath = fullfile(filepath, name);
-    
-    nameCSM = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', fs, Overlap, name);
-    
-    CSM = matfile(fullfile(dirpath, nameCSM));
-    CSM = CSM.CSM;
+    dirpath  = fullfile(filepath, name);
+    nameCSM  = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
+                       cfg.freq.SampleRate, cfg.freq.BlockOverlap, name);
+    csm_path = fullfile(dirpath, nameCSM);
+
+    if ~isfile(csm_path)
+        error('[acbeam.csm.load] CSM file not found: %s\n  Run acbeam.csm.build first.', csm_path);
+    end
+
+    % ------------------------------------------------------------------
+    % Load — partial (single slice) or full
+    % ------------------------------------------------------------------
     if k > 0
-        CSM = CSM(:, :, k);
+        % partial load via matfile: reads only slice k from HDF5
+        % much faster and memory-efficient inside a frequency loop
+        m   = matfile(csm_path);
+        CSM = m.CSM(:, :, k);               % [M x M]
+    else
+        % full load: reads entire [M x M x Nf] into memory
+        tmp = load(csm_path, 'CSM');
+        CSM = tmp.CSM;                       % [M x M x Nf]
     end
 end

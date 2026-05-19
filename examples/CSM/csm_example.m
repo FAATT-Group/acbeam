@@ -10,7 +10,7 @@ cfg.physics.Mach = cfg.physics.U/cfg.physics.c;
 cfg.freq.fRange = [0, 10000];
 
 cfg.mesh.z = 0.645;
-cfg.compute.use_gpu = false;
+cfg.compute.use_gpu = true;
 acbeam.config.print(cfg)
 %% Build CSM
 file = fullfile('E:\Widmark\acbeam-test\9ms_1.mat');
