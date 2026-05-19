@@ -20,6 +20,7 @@ k  = 100;
 f = cfg.freqResolution*k;
 fprintf('f = %f Hz\n', f)
 CSM = acbeam.csm.load(file, cfg, k);
+CSM = acbeam.utils.to_device(CSM, cfg);
 
 [x,y] = size(CSM);
 [X, Y] = meshgrid(1:x, 1:y);
@@ -37,7 +38,7 @@ set(gca,'YDir','reverse')
 title(sprintf('Contour Plot of CSM at %.1f Hz', f));
 
 %% Diag remove
-CSM = acbeam.csm.diag_remove(CSM);
+CSM = acbeam.csm.diagRemove(CSM);
 
 figure;
 contourf(X,Y, 10*log10(abs(CSM)))
@@ -52,3 +53,7 @@ ylabel('Y-axis Label');
 set(gca,'YDir','reverse')
 title(sprintf('Contour Plot of CSM at %.1f Hz (Diag Remove)', f));
 
+%% Coherence Weight
+CSM = acbeam.csm.load(file, cfg, k);
+CSM = acbeam.utils.to_device(CSM, cfg);
+w = acbeam.csm.coherenceWeighting(CSM);
