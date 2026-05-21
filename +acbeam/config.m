@@ -82,14 +82,12 @@ classdef config
             'Lx',            1.000, ... % minimum scan plane width  (x)        [m]
             'Ly',            1.000, ... % minimum scan plane height (y)        [m]
             'z',             1.000, ... % array-to-scan-plane distance         [m]
-            'DeltaLx',       0,     ... % scan plane center offset in x        [m]
-            'DeltaLy',       0,     ... % scan plane center offset in y        [m]
+            'Cx',                0, ... % scan plane center position in x      [m]
+            'Cy',                0, ... % scan plane center position in y      [m]
             'MeshExtension', 0.0,   ... % mesh extension factor                [—]
-            'SelectMesh',    0.04   ... % grid spacing scheme
-            )                           %   0     = frequency-dependent
-                                        %   1     = optimized (LAE-1)
-                                        %   value = fixed resolution in [m]
-
+            'gridx',          0.04, ... % grid spacing in x                    [m]
+            'gridy',          0.04  ... % grid spacing in y                    [m]  
+            )                           
         % ------------------------------------------------------------------
         % Region of interest (ROI)
         % ------------------------------------------------------------------
@@ -302,8 +300,9 @@ classdef config
             fprintf('    window         = %s\n',               cfg.freq.window);
             fprintf('  Mesh\n');
             fprintf('    Lx x Ly        = %.3f x %.3f m\n',   cfg.mesh.Lx, cfg.mesh.Ly);
+            fprintf('    Cx x Cy        = %.3f x %.3f m\n',   cfg.mesh.Cx, cfg.mesh.Cy);
             fprintf('    z              = %.3f m\n',           cfg.mesh.z);
-            fprintf('    SelectMesh     = %g\n',               cfg.mesh.SelectMesh);
+            fprintf('    Gridx x Gridy  = %.3f x %.3f m\n',          cfg.mesh.gridx, cfg.mesh.gridy);
             fprintf('  ROI\n');
             fprintf('    Rx x Ry        = %.3f x %.3f m\n',   cfg.roi.x, cfg.roi.y);
             fprintf('  Processing\n');
