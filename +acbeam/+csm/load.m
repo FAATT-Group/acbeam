@@ -1,4 +1,4 @@
-function CSM = load(run_file, cfg, k)
+function CSM = load(run_file, cfg, options)
 % ACBEAM.CSM.LOAD  Loads a precomputed CSM from disk.
 %
 % USAGE
@@ -50,7 +50,7 @@ function CSM = load(run_file, cfg, k)
     arguments (Input)
         run_file (1,1) string  {mustBeFile}
         cfg      (1,1) acbeam.config
-        k        (1,1) int16   = int16(0)    % default: load full CSM
+        options.k        (1,1) int16   = int16(0)    % default: load full CSM
     end
 
     arguments (Output)
@@ -73,6 +73,7 @@ function CSM = load(run_file, cfg, k)
     % ------------------------------------------------------------------
     % Load — partial (single slice) or full
     % ------------------------------------------------------------------
+    k = options.k;
     if k > 0
         % partial load via matfile: reads only slice k from HDF5
         % much faster and memory-efficient inside a frequency loop
