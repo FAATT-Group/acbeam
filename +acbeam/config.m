@@ -86,8 +86,13 @@ classdef config
             'Cy',                0, ... % scan plane center position in y      [m]
             'MeshExtension', 0.0,   ... % mesh extension factor                [—]
             'gridx',          0.04, ... % grid spacing in x                    [m]
-            'gridy',          0.04  ... % grid spacing in y                    [m]  
-            )                           
+            'gridy',          0.04, ... % grid spacing in y                    [m]
+            'type',   'rectangular',... % mesh type
+                                    ...    % 'rectangular' = uniform grid (default)
+                                    ...    % function_handle = custom mesh function
+            'forcedIncludeCenter', false ... % force odd number of points to include center
+            )                               
+                                        
         % ------------------------------------------------------------------
         % Region of interest (ROI)
         % ------------------------------------------------------------------
@@ -368,6 +373,10 @@ classdef config
                 '[acbeam.config] mesh.z must be a positive scalar. Got: %g', m.z);
             assert(isnumeric(m.MeshExtension) && m.MeshExtension >= 0, ...
                 '[acbeam.config] mesh.MeshExtension must be >= 0. Got: %g', m.MeshExtension);
+            assert(acbeam.utils.mustBeTextOrFunction(m.type),...
+                '[acbeam.config] mesh.type must be a string or function handle')
+            assert(islogical(m.forcedIncludeCenter),...
+                   '[acbeam.config] mesh.forcedIncludeCenter must be logical. Got: %g', m.forcedIncludeCenter)
         end
 
         function check_roi_(r)

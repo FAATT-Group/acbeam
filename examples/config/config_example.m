@@ -34,9 +34,12 @@ cfg.freq.nfft = 2^14;
 cfg.mesh.Lx            = 1.000;
 cfg.mesh.Ly            = 1.100;
 cfg.mesh.z             = 1.220;
-cfg.mesh.DeltaLx       = 0;
-cfg.mesh.DeltaLy       = 0;
-cfg.mesh.SelectMesh    = 0.04;        % resolução fixa de 4 cm
+cfg.mesh.Cx            = 0;
+cfg.mesh.Cy            = 0;
+cfg.mesh.gridx         = 0.04;
+cfg.mesh.gridy         = 0.04;
+cfg.mesh.type          = 'rectangular';
+
 
 % ROI
 cfg.roi.x              = 0.300;
