@@ -2,7 +2,7 @@ function psf = psf(array,mesh,cfg, options)
 %PSF Summary of this function goes here
 %   Detailed explanation goes here
 arguments (Input)
-    array (:, :) double 
+    array (:, :) double % microphones position [m]
     mesh struct
     cfg acbeam.config
     options.saveFile logical = false
@@ -17,7 +17,7 @@ nmics = size(array,1);
 
 X = mesh.X(:);
 Y = mesh.Y(:);
-Z = cfg.z;
+z = cfg.mesh.z;
 
 sound_speed = cfg.physics.c;
 frequency = cfg.freqVector;
@@ -28,7 +28,7 @@ grid_points = [X Y z*ones(size(X))];
 
 
 % Microphone position vector relative to the mesh center (reference) [m]
-r_mt = vecnorm(repmat(mesh_center,nmics,1) - mic_pos,2,2);
+r_mt = vecnorm(repmat(mesh_center,nmics,1) - array,2,2)';                   % must be a row vector
 
 % MATRIX EXPANSION FOR BROADCASTING
 % Original shapes:
@@ -43,7 +43,7 @@ r_mt = vecnorm(repmat(mesh_center,nmics,1) - mic_pos,2,2);
 %   Result shape: (num_grid_points, num_mics, 3) [automatic broadcasting!]
 %   This creates a 3D array where element [i,j,:] = grid_point[i] - microphone[j]
 grid_expanded = reshape(grid_points, size(grid_points,1),1, size(grid_points,2));    % Insert new axis at position 1: (N, 1, 3)
-mic_expanded = reshape(array,1,size(array,1),size(array,2);    % Insert new axis at position 0: (1, M, 3)
+mic_expanded = reshape(array,1,size(array,1),size(array,2));    % Insert new axis at position 0: (1, M, 3)
 
 % Compute distances for all grid points and all microphones at once
 % Each element r_mn[i,j] = distance from grid_point[i] to microphone[j]
@@ -51,7 +51,8 @@ mic_expanded = reshape(array,1,size(array,1),size(array,2);    % Insert new axis
 r_mn = vecnorm(grid_expanded - mic_expanded,2,3);
 
 
-% VECTORIZED PSF COMPUTATION USING
+% VECTORIZED PSF COMPUTATION USING (lembrar de usar pagefun no caso com
+% gpu)
 omega = 2*pi*frequency;
 psf = zeros(mesh.gridSize(1)*mesh.gridSize(2), length(omega));
 
@@ -59,6 +60,8 @@ for k=1:length(omega)
     omega_k = omega(k);
     psf(:,k) = psf_f(omega_k, r_mt, r_mn,sound_speed);
 end
+
+psf = reshape(psf, [mesh.gridSize, length(omega)]);
 
 
 end
