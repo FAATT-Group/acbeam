@@ -90,7 +90,7 @@ classdef config
             'type',   'rectangular',... % mesh type
                                     ...    % 'rectangular' = uniform grid (default)
                                     ...    % function_handle = custom mesh function
-            'forcedIncludeCenter', false ... % force odd number of points to include center
+            'forceIncludeCenter', true ... % force odd number of points to include center
             )                               
                                         
         % ------------------------------------------------------------------
@@ -376,7 +376,7 @@ classdef config
             assert(acbeam.utils.mustBeTextOrFunction(m.type),...
                 '[acbeam.config] mesh.type must be a string or function handle')
             assert(islogical(m.forcedIncludeCenter),...
-                   '[acbeam.config] mesh.forcedIncludeCenter must be logical. Got: %g', m.forcedIncludeCenter)
+                   '[acbeam.config] mesh.forceIncludeCenter must be logical. Got: %g', m.forcedIncludeCenter)
         end
 
         function check_roi_(r)
