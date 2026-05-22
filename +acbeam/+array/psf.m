@@ -19,7 +19,7 @@ X = mesh.X(:);
 Y = mesh.Y(:);
 Z = cfg.z;
 
-
+sound_speed = cfg.physics.c;
 frequency = cfg.freqVector;
 
 grid_center = [0 0 z];
@@ -48,6 +48,40 @@ mic_expanded = reshape(array,1,size(array,1),size(array,2);    % Insert new axis
 % Compute distances for all grid points and all microphones at once
 % Each element r_mn[i,j] = distance from grid_point[i] to microphone[j]
 % Shape: (num_grid_points, num_mics)
-r_mn = jnp.linalg.norm(grid_expanded - mic_ex
+r_mn = vecnorm(grid_expanded - mic_expanded,2,3);
 
+
+% VECTORIZED PSF COMPUTATION USING
+omega = 2*pi*frequency;
+psf = zeros(mesh.gridSize(1)*mesh.gridSize(2), length(omega));
+
+for k=1:length(omega)
+    omega_k = omega(k);
+    psf(:,k) = psf_f(omega_k, r_mt, r_mn,sound_speed);
+end
+
+
+end
+
+function psf_f = psf_f(omega,r_mt,r_mn, sound_speed)
+    arguments
+        omega double
+        r_mt (:,:) double
+        r_mn (:,:) double
+        sound_speed double
+    end
+
+    % Transfer function relative to the mesh center (reference)
+    Gt = exp(-1i*omega*r_mt/sound_speed);
+    Gt_H = Gt';                                                             % Hermitian
+    
+    % Transfer function between grid point n and each microphone
+    Gn =  exp(-1i*omega*r_mn/sound_speed);
+
+    % Normalize 
+    Gt_norm = norm(Gt);
+    Gn_norm = vecnorm(Gn,2,2);
+
+    % Point spread function
+    psf_f = abs((Gn./Gn_norm) * (Gt_H./Gt_norm)).^2;
 end
