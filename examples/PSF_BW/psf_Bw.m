@@ -4,7 +4,9 @@ clear all
 close all
 %% Create config object and generate mesh
 cfg = acbeam.config();
+cfg.compute.use_gpu = true;
 mesh = acbeam.mesh.build(cfg);
+
 acbeam.config.print(cfg);
 %% load array coordinates
 opt = detectImportOptions('array_circular_0p71m_0p00m_35mics_6rings.txt');
@@ -45,3 +47,13 @@ zlim([-1 1])
 
 sgtitle(sprintf('Python: f = %.2f Hz', f))
 %% Compute beamwidth
+BW = acbeam.array.beamwidth(psf,mesh, cfg);
+fig = figure;
+plot(psf_py.frequency, psf_py.BW, 'k',DisplayName='python', LineWidth=2)
+hold on
+plot(cfg.freqVector, BW,'r', DisplayName='acbeam', LineWidth=2)
+hold off
+
+xlabel('Frequency [Hz]')
+ylabel('BW')
+legend()
