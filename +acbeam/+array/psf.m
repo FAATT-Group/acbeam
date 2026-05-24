@@ -17,22 +17,18 @@ function psf = psf(array, mesh, cfg, options)
 %
 %   where:
 %     G_t : transfer function vector from the reference point (mesh center)
-%           to all M microphones — shape [M x 1]
+%           to all M microphones — shape [1 x M]
 %     G_n : transfer function vector from grid point n to all M microphones
-%           — shape [M x 1]
-%     ||.|| denotes the L2 norm (here equal to sqrt(M) for unit-amplitude
-%           plane waves)
-%    ^H     denotes the Hermitian (conjugate transpose)
+%           — shape [Ngrid x M]
+%     ||.|| denotes the L2 norm equal to sqrt(M) for unit-amplitude monopoles
+%     ^H    denotes the Hermitian (conjugate transpose)
 %
-%   The transfer function used is the free-field monopole Green's function:
+%   The transfer function is the free-field monopole Green's function:
 %
 %     G(r, f) = exp(-j * 2*pi*f * r / c)
 %
 %   where r is the distance from the source to the microphone [m].
-%
-%   PSF = 1 at the reference point (mesh center) by construction.
-%   PSF < 1 everywhere else, with the main lobe width determined by
-%   the array aperture and frequency.
+%   PSF = 1 at the reference point by construction, PSF < 1 elsewhere.
 %
 % INPUT
 %   array   (:,3) double        microphone positions [x y z]             [m]
@@ -59,11 +55,13 @@ function psf = psf(array, mesh, cfg, options)
 %                                  mesh center.
 %
 % NOTES
-%   - The PSF is purely a property of the array geometry and frequency —
-%     it does not depend on the measured data or the source field.
-%   - GPU acceleration transfers r_mn and the frequency loop to GPU.
-%     For large grids (Ny*Nx > 10^4) and many frequencies, GPU provides
-%     significant speedup. Uses pagefun for batched matrix operations.
+%   - GPU transfer happens before any computation — all heavy operations
+%     (distance matrices, exp) run on GPU when use_gpu=true.
+%   - Gn is computed inside the frequency loop (not pre-allocated as
+%     [Ngrid x M x Nf]) to avoid memory saturation. For Ngrid=729,
+%     M=35, Nf=8193 a full 3D Gn would require ~3.4 GB — impractical on GPU.
+%   - zeros(...,'like',r_mn) keeps psf_flat on the same device as r_mn
+%     (GPU or CPU) without an explicit gpuArray call.
 %   - The file is saved in v7.3 format (HDF5) to enable partial loading
 %     by frequency slice via matfile().
 %
@@ -101,80 +99,34 @@ function psf = psf(array, mesh, cfg, options)
     % ------------------------------------------------------------------
     % Unpack parameters
     % ------------------------------------------------------------------
-    M           = size(array, 1);          % number of microphones
-    z           = cfg.mesh.z;             % array-to-scan-plane distance  [m]
-    c           = cfg.physics.c;          % speed of sound                [m/s]
-    frequency   = cfg.freqVector;         % [1 x Nf]                      [Hz]
-    Nf          = numel(frequency);
+    M         = size(array, 1);    % number of microphones
+    z         = cfg.mesh.z;        % array-to-scan-plane distance        [m]
+    c         = cfg.physics.c;     % speed of sound                      [m/s]
+    frequency = cfg.freqVector;    % [1 x Nf]                            [Hz]
+    Nf        = numel(frequency);
 
-    % Flatten grid — shape [Ngrid x 1]
-    X = mesh.X(:);
-    Y = mesh.Y(:);
+    % Flatten grid — [Ngrid x 3]
+    X     = mesh.X(:);
+    Y     = mesh.Y(:);
     Ngrid = numel(X);
+    Z     = z * ones(Ngrid, 1);
+
+    grid_points = [X, Y, Z];       % [Ngrid x 3]
+    mesh_center = [mesh.center, z]; % [1 x 3]
 
     % ------------------------------------------------------------------
-    % Reference point: mesh center at scan plane depth z
-    % mesh_center : [1 x 3]
-    % ------------------------------------------------------------------
-    mesh_center = [mesh.center, z];       % [Cx, Cy, z]
-
-    % ------------------------------------------------------------------
-    % Grid points matrix — shape [Ngrid x 3]
-    % Each row: [x_n, y_n, z] coordinates of one scan plane point
-    % ------------------------------------------------------------------
-    grid_points = [X, Y, z * ones(Ngrid, 1)];
-
-    % ------------------------------------------------------------------
-    % Distance: mesh center → each microphone
-    %
-    %   r_mt(m) = || mesh_center - array(m,:) ||_2
-    %
-    % Shape: [1 x M] (row vector for broadcasting with omega)
-    % ------------------------------------------------------------------
-    r_mt = vecnorm(repmat(mesh_center, M, 1) - array, 2, 2)';   % [1 x M]
-
-    % ------------------------------------------------------------------
-    % Distance: each grid point → each microphone
-    %
-    %   r_mn(n,m) = || grid_points(n,:) - array(m,:) ||_2
-    %
-    % Computed via the expanded squared Euclidean distance formula:
-    %   ||a - b||^2 = ||a||^2 + ||b||^2 - 2*a·b^T
-    %
-    % This avoids explicit broadcasting loops and is fully vectorized.
-    % Shape: [Ngrid x M]
-    % ------------------------------------------------------------------
-    grid_sq = sum(grid_points .^ 2, 2);          % [Ngrid x 1]
-    mic_sq  = sum(array .^ 2, 2)';               % [1 x M]
-    r_mn    = sqrt(grid_sq + mic_sq - 2 * (grid_points * array'));  % [Ngrid x M]
-
-    % ------------------------------------------------------------------
-    % Angular frequency vector — shape [Nf x 1]
-    % ------------------------------------------------------------------
-    omega = 2 * pi * frequency(:);               % [Nf x 1]
-
-    % ------------------------------------------------------------------
-    % Transfer function: mesh center → microphones
-    %
-    %   G_t(f,m) = exp(-j * omega(f) * r_mt(m) / c)
-    %
-    % Shape: [Nf x M]
-    % L2 norm of G_t = sqrt(M) for unit-amplitude monopoles
-    % ------------------------------------------------------------------
-    Gt          = exp(-1j * omega * r_mt / c);   % [Nf x M]
-    Gt_norm     = sqrt(M);                        % scalar: L2 norm of each row
-    Gt_H_norm   = Gt' / Gt_norm;                 % [M x Nf] — normalized Hermitian
-
-    % ------------------------------------------------------------------
-    % GPU transfer (if enabled)
+    % GPU transfer — happens before any computation so ALL heavy
+    % operations (distance matrices, exp) run on device.
+    % Uses 'like' idiom downstream to avoid extra gpuArray calls.
     % ------------------------------------------------------------------
     use_gpu = cfg.compute.use_gpu;
     if use_gpu
         try
             gpuDevice(cfg.compute.gpu_device);
-            r_mn       = gpuArray(r_mn);
-            omega      = gpuArray(omega);
-            Gt_H_norm  = gpuArray(Gt_H_norm);
+            grid_points = gpuArray(grid_points);
+            array       = gpuArray(array);
+            mesh_center = gpuArray(mesh_center);
+            frequency   = gpuArray(frequency);
             fprintf('[acbeam.array.psf] Running on GPU (device %d).\n', cfg.compute.gpu_device);
         catch ME
             if cfg.compute.fallback_cpu
@@ -187,34 +139,59 @@ function psf = psf(array, mesh, cfg, options)
     end
 
     % ------------------------------------------------------------------
+    % Distance: mesh center -> each microphone
+    %
+    %   r_mt(m) = || mesh_center - array(m,:) ||_2
+    %
+    % Shape: [1 x M]
+    % ------------------------------------------------------------------
+    r_mt = vecnorm(repmat(mesh_center, M, 1) - array, 2, 2)';   % [1 x M]
+
+    % ------------------------------------------------------------------
+    % Distance: each grid point -> each microphone
+    %
+    %   r_mn(n,m) = || grid_points(n,:) - array(m,:) ||_2
+    %
+    % Computed via expanded squared Euclidean distance:
+    %   ||a - b||^2 = ||a||^2 + ||b||^2 - 2*a*b^T
+    %
+    % Shape: [Ngrid x M]
+    % ------------------------------------------------------------------
+    grid_sq = sum(grid_points .^ 2, 2);                              % [Ngrid x 1]
+    mic_sq  = sum(array .^ 2, 2)';                                   % [1 x M]
+    r_mn    = sqrt(grid_sq + mic_sq - 2 * (grid_points * array'));   % [Ngrid x M]
+
+    % ------------------------------------------------------------------
+    % Angular frequency — [Nf x 1]
+    % ------------------------------------------------------------------
+    omega = 2 * pi * frequency(:);                                   % [Nf x 1]
+
+    % ------------------------------------------------------------------
+    % Transfer function: mesh center -> microphones
+    %
+    %   G_t(f,m) = exp(-j * omega(f) * r_mt(m) / c)   [Nf x M]
+    %
+    % Normalized Hermitian: Gt_H_norm = conj(G_t)^T / sqrt(M)  [M x Nf]
+    % ------------------------------------------------------------------
+    Gt        = exp(-1j * omega * r_mt / c);   % [Nf x M]
+    Gt_H_norm = Gt' / sqrt(M);           % [M x Nf]
+
+    % ------------------------------------------------------------------
     % PSF computation — frequency loop
     %
-    % For each frequency k:
-    %   G_n(n,m) = exp(-j * omega_k * r_mn(n,m) / c)   [Ngrid x M]
-    %   Gn_norm  = sqrt(M)                               scalar
+    % Gn is computed per-frequency to avoid allocating [Ngrid x M x Nf]
+    % which can exceed GPU VRAM for large grids and many frequencies.
+    % zeros(...,'like',r_mn) allocates on the same device as r_mn.
     %
-    %   PSF(n,k) = | (G_n / Gn_norm) * (G_t_k / ||G_t_k||)^H |^2
-    %            = | (G_n / sqrt(M)) * Gt_H_norm_k^T |^2
-    %
-    % The matrix product (Ngrid x M) * (M x 1) → (Ngrid x 1)
-    % gives the PSF at all grid points simultaneously.
+    % For each k:
+    %   Gn_k = exp(-j * omega_k * r_mn / c)   [Ngrid x M]
+    %   PSF(:,k) = | (Gn_k / sqrt(M)) * Gt_H_norm_k |^2
     % ------------------------------------------------------------------
-    psf_flat = zeros(Ngrid, Nf);
-
-    if use_gpu
-        psf_flat = gpuArray(psf_flat);
-    end
+    psf_flat = zeros(Ngrid, Nf, 'like', r_mn);
 
     for k = 1:Nf
-        omega_k      = omega(k);
-        Gt_H_norm_k  = Gt_H_norm(:, k);        % [M x 1]
-
-        % transfer function: grid points → microphones
-        Gn      = exp(-1j * omega_k * r_mn / c); % [Ngrid x M]
-        Gn_norm = sqrt(M);                         % L2 norm (same for all rows)
-
-        % PSF at all grid points for frequency k
-        psf_flat(:, k) = abs((Gn / Gn_norm) * Gt_H_norm_k) .^ 2;
+        Gn_k          = exp(-1j * omega(k) * r_mn / c);  % [Ngrid x M]
+        psf_flat(:,k) = abs((Gn_k / sqrt(M)) * Gt_H_norm(:,k)) .^ 2;
     end
 
     % ------------------------------------------------------------------
@@ -224,7 +201,7 @@ function psf = psf(array, mesh, cfg, options)
     psf      = reshape(psf_flat, [mesh.gridSize, Nf]);
 
     % ------------------------------------------------------------------
-    % Save (optional)
+    % Save (optional) — v7.3 (HDF5) enables partial loading by slice
     % ------------------------------------------------------------------
     if options.saveFile
         if isempty(options.pathSave)
