@@ -5,6 +5,7 @@ close all
 %% Create config object and generate mesh
 cfg = acbeam.config();
 cfg.compute.use_gpu = true;
+gpuDevice(cfg.compute.gpu_device);
 mesh = acbeam.mesh.build(cfg);
 
 acbeam.config.print(cfg);
