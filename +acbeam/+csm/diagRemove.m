@@ -2,7 +2,7 @@ function CSM_k = diagRemove(CSM_k)
 % ACBEAM.CSM.DIAGREMOVE  Removes the main diagonal of a cross-spectral matrix.
 %
 % USAGE
-%   CSM_rd = acbeam.csm.diagRemove(CSM_k)
+%   CSM_k = acbeam.csm.diagRemove(CSM_k)
 %
 % DESCRIPTION
 %   Zeros the main diagonal of the CSM, which corresponds to the
@@ -17,11 +17,11 @@ function CSM_k = diagRemove(CSM_k)
 %   vector allocations and is fully vectorized.
 %
 % INPUT
-%   CSM_k   (:,:) double   cross-spectral matrix for a single frequency
-%                          slice [M x M], may be complex
+%   CSM_k   (:,:,:) double   cross-spectral matrix for a frequency
+%                          slice [M x M x Nf], may be complex
 %
 % OUTPUT
-%   CSM_rd  (:,:) double   CSM with main diagonal zeroed [M x M]
+%   CSM_k  (:,:,:) double   CSM with main diagonal zeroed [M x M x Nf]
 %
 % NOTES
 %   - Call this function inside the beamforming frequency loop, after
@@ -31,7 +31,7 @@ function CSM_k = diagRemove(CSM_k)
 %
 % EXAMPLE
 %   CSM_k  = acbeam.csm.load('data/run01.mat', cfg, k);
-%   CSM_rd = acbeam.csm.diag_remove(CSM_k);
+%   CSM_k = acbeam.csm.diagRemove(CSM_k);
 %
 % SEE ALSO
 %   acbeam.csm.build, acbeam.csm.load, acbeam.csm.coherenceWeight
