@@ -38,7 +38,7 @@ for i=1:length(mic)
     ylabel('Y-axis','FontSize',14)
 end
 
-figure(Position=[100, 100, 1200, 350]);
+figure(Position=[100, 100, 500, 350]);
 for i=1:length(mic)
     h_k = h(mic(i),:,k);
     h_k = reshape(h_k,mesh.gridSize);
@@ -46,15 +46,12 @@ for i=1:length(mic)
     h_k_x_line = h_k(idx_half_y,:);
     x = mesh.X(idx_half_y,:);
 
-    subplot(1,3,i)
-    plot(x, abs(h_k_x_line), 'k', LineWidth = 2, DisplayName='|.|')
-    hold on
-    plot(x, real(h_k_x_line), 'b', LineWidth = 2, DisplayName='Re')
-    plot(x, imag(h_k_x_line), 'r', LineWidth = 2, DisplayName='Im')
-    hold off
-    
-    legend()
-    title(sprintf('mic %d', mic(i)))
-    xlabel('X-axis','FontSize',14)
-    ylabel('h_{y=0}','FontSize',14)    
+    plot(x, abs(h_k_x_line), LineWidth = 2, DisplayName=sprintf('mic %d', mic(i)))
+    if i==1
+        hold on
+    end
 end
+legend()
+title(sprintf('mic %d', mic(i)))
+xlabel('X-axis','FontSize',14)
+ylabel('h_{y=0}','FontSize',14)
