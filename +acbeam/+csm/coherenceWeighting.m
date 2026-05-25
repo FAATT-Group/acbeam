@@ -2,11 +2,11 @@ function weight = coherenceWeighting(CSM_k)
     %COHERENCE_WEIGHT Summary of this function goes here
     %   Detailed explanation goes here
     arguments (Input)
-        CSM_k (:, :) double
+        CSM_k (:, :) {mustBeNumeric}
     end
     
     arguments (Output)
-        weight double
+        weight {mustBeNumeric}
     end
     M = size(CSM_k, 1);                                                         % number of channels
     micCoherence = zeros(M, M);

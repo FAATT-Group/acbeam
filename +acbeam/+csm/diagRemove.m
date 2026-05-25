@@ -1,4 +1,4 @@
-function CSM_rd = diagRemove(CSM_k)
+function CSM_k = diagRemove(CSM_k)
 % ACBEAM.CSM.DIAGREMOVE  Removes the main diagonal of a cross-spectral matrix.
 %
 % USAGE
@@ -37,16 +37,16 @@ function CSM_rd = diagRemove(CSM_k)
 %   acbeam.csm.build, acbeam.csm.load, acbeam.csm.coherenceWeight
 
     arguments (Input)
-        CSM_k (:,:) double   % [M x M] cross-spectral matrix (complex)
+        CSM_k (:,:) {mustBeNumeric}   % [M x M] cross-spectral matrix (complex)
     end
 
     arguments (Output)
-        CSM_rd (:,:) double
+        CSM_k (:,:) {mustBeNumeric}
     end
 
     % Element-wise removal of the main diagonal.
     % Equivalent to CSM_k - diag(diag(CSM_k)) but avoids intermediate
     % allocations — faster for large M and compatible with gpuArray.
-    CSM_rd = CSM_k .* (1 - eye(size(CSM_k, 1)));
+    CSM_k = CSM_k .* (1 - eye(size(CSM_k, 1)));
 
 end
