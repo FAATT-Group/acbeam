@@ -7,7 +7,7 @@ close all
 run_file = 'E:\Widmark\acbeam-test\10ms.mat';
 %% Create config object
 cfg = acbeam.config();
-cfg.compute.use_gpu = true;
+cfg.compute.use_gpu = false;
 
 % Wind tunnel
 cfg.physics.U = 10;
@@ -31,6 +31,7 @@ cfg.roi.DeltaY = 0;
 
 % Proc
 cfg.proc.CSMCalculus = 0;
+cfg.proc.CW = 1;
 
 acbeam.config.print(cfg);
 %% generate mesh
@@ -41,5 +42,5 @@ opt = detectImportOptions('array24mics.txt');
 arrayData = readmatrix('array24mics.txt', opt);
 %% Conventional beamforming
 tic
-acbeam.algorithms.cbf(run_file,arrayData,mesh,cfg)
+acbeam.algorithms.cbf(run_file,arrayData,mesh,cfg,saveBatch=2^5)
 toc
