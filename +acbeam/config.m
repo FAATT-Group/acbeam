@@ -97,8 +97,8 @@ classdef config
         % Region of interest (ROI)
         % ------------------------------------------------------------------
         roi = struct(...
-            'x',      0.300, ... % ROI width  (x direction)                   [m]
-            'y',      0.300, ... % ROI height (y direction)                   [m]
+            'Rx',      0.300, ... % ROI width  (x direction)                   [m]
+            'Ry',      0.300, ... % ROI height (y direction)                   [m]
             'DeltaX', 0,     ... % ROI center offset in x                     [m]
             'DeltaY', 0      ... % ROI center offset in y                     [m]
             )
