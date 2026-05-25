@@ -37,11 +37,11 @@ function CSM_k = diagRemove(CSM_k)
 %   acbeam.csm.build, acbeam.csm.load, acbeam.csm.coherenceWeight
 
     arguments (Input)
-        CSM_k (:,:) {mustBeNumeric}   % [M x M] cross-spectral matrix (complex)
+        CSM_k (:,:,:) {mustBeNumeric}   % [M x M] cross-spectral matrix (complex)
     end
 
     arguments (Output)
-        CSM_k (:,:) {mustBeNumeric}
+        CSM_k (:,:,:) {mustBeNumeric}
     end
 
     % Element-wise removal of the main diagonal.
