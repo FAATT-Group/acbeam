@@ -25,6 +25,7 @@ function CSM = load(run_file, cfg, options)
 %   k          (1,1) int16         frequency slice index (1-based)
 %                                    0 = load full CSM (default)
 %                                    k > 0 = load only slice k → [M x M]
+%                                   -1 = return the matfile object 
 %
 % OUTPUT
 %   CSM        double              [M x M x Nf] if k=0, [M x M] if k>0
@@ -54,7 +55,7 @@ function CSM = load(run_file, cfg, options)
     end
 
     arguments (Output)
-        CSM double
+        CSM {acbeam.utils.mustBeMatrixOrMatFile}
     end
 
     % ------------------------------------------------------------------
@@ -79,9 +80,12 @@ function CSM = load(run_file, cfg, options)
         % much faster and memory-efficient inside a frequency loop
         m   = matfile(csm_path);
         CSM = m.CSM(:, :, k);               % [M x M]
-    else
+    elseif k == 0
         % full load: reads entire [M x M x Nf] into memory
         tmp = load(csm_path, 'CSM');
         CSM = tmp.CSM;                       % [M x M x Nf]
+    elseif k == -1
+        % Return the reference object create by matfile
+        CSM   = matfile(csm_path);
     end
 end
