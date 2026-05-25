@@ -108,7 +108,7 @@ function h = monopole(array, mesh, cfg)
     % ------------------------------------------------------------------
     if cfg.compute.use_gpu
         try
-            gpuDevice(cfg.compute.gpu_device);
+            % gpuDevice(cfg.compute.gpu_device);
             grid_points = gpuArray(grid_points);
             array       = gpuArray(array);
             frequency   = gpuArray(frequency);
@@ -211,6 +211,6 @@ function h = monopole(array, mesh, cfg)
 
     h = A_3d .* exp(-1j * ph_3d .* omega) ./ norm3d;                % [M x Ngrid x Nf]
 
-    h = gather(h);  % no-op on CPU
+    % h = gather(h);  % no-op on CPU
 
 end

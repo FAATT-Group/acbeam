@@ -122,7 +122,7 @@ function psf = psf(array, mesh, cfg, options)
     use_gpu = cfg.compute.use_gpu;
     if use_gpu
         try
-            gpuDevice(cfg.compute.gpu_device);
+            % gpuDevice(cfg.compute.gpu_device);
             grid_points = gpuArray(grid_points);
             array       = gpuArray(array);
             mesh_center = gpuArray(mesh_center);
@@ -197,7 +197,6 @@ function psf = psf(array, mesh, cfg, options)
     % ------------------------------------------------------------------
     % Gather from GPU and reshape to [Ny x Nx x Nf]
     % ------------------------------------------------------------------
-    psf_flat = gather(psf_flat);
     psf      = reshape(psf_flat, [mesh.gridSize, Nf]);
 
     % ------------------------------------------------------------------
@@ -207,6 +206,7 @@ function psf = psf(array, mesh, cfg, options)
         if isempty(options.pathSave)
             error('[acbeam.array.psf] options.pathSave must be specified when saveFile=true.');
         end
+        psf = gather(psf);
         namePSF   = sprintf('PSF_%.1f-%.1fHz_array_%s.mat', ...
                             frequency(1), frequency(end), options.arrayName);
         save_path = fullfile(options.pathSave, namePSF);

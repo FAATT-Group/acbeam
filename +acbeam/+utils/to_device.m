@@ -58,7 +58,7 @@ function y = to_device(x, cfg)
     end
 
     try
-        gpuDevice(cfg.compute.gpu_device);
+        % gpuDevice(cfg.compute.gpu_device);
         y = gpuArray(x);
     catch ME
         if cfg.compute.fallback_cpu
