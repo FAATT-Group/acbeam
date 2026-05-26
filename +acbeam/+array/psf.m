@@ -122,7 +122,6 @@ function psf = psf(array, mesh, cfg, options)
     use_gpu = cfg.compute.use_gpu;
     if use_gpu
         try
-            % gpuDevice(cfg.compute.gpu_device);
             grid_points = gpuArray(grid_points);
             array       = gpuArray(array);
             mesh_center = gpuArray(mesh_center);
@@ -131,7 +130,7 @@ function psf = psf(array, mesh, cfg, options)
         catch ME
             if cfg.compute.fallback_cpu
                 warning('[acbeam.array.psf] GPU unavailable: %s. Falling back to CPU.', ME.message);
-                use_gpu = false;
+                cfg.compute.use_gpu = false;
             else
                 rethrow(ME);
             end

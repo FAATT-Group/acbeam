@@ -108,7 +108,6 @@ function h = monopole(array, mesh, cfg)
     % ------------------------------------------------------------------
     if cfg.compute.use_gpu
         try
-            % gpuDevice(cfg.compute.gpu_device);
             grid_points = gpuArray(grid_points);
             array       = gpuArray(array);
             frequency   = gpuArray(frequency);
@@ -116,6 +115,7 @@ function h = monopole(array, mesh, cfg)
         catch ME
             if cfg.compute.fallback_cpu
                 warning('[acbeam.steering.monopole] GPU unavailable: %s. Falling back to CPU.', ME.message);
+                cfg.compute.use_gpu = false;
             else
                 rethrow(ME);
             end
