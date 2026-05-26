@@ -13,9 +13,14 @@ cfg.compute.use_gpu = true;
 cfg.physics.U = 10;
 cfg.physics.Mach = cfg.physics.U/cfg.physics.c;
 
+% Freq
+cfg.freq.fRange = [0 10000];
+
 % Mesh
 cfg.mesh.Lx = 1;
 cfg.mesh.Ly = 1.1;
+cfg.mesh.Cx = -0.336;
+cfg.mesh.Cy = 0.045;
 cfg.mesh.gridx = 0.04;
 cfg.mesh.gridy = 0.04;
 
@@ -30,7 +35,7 @@ cfg.roi.DeltaX = 0.025;
 cfg.roi.DeltaY = 0; 
 
 % Proc
-cfg.proc.CSMCalculus = 0;
+cfg.proc.CSMCalculus = 1;
 cfg.proc.CW = 0;
 cfg.proc.HardWall = 1;
 
