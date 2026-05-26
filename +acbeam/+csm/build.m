@@ -116,8 +116,8 @@ function build(run_file, cfg)
     % call — this is the most efficient approach on both CPU and GPU.
     % Output shape: [Nf_full x M x M]
     % ------------------------------------------------------------------
-    fprintf('[acbeam.csm.build] Computing CSM (%d mics, nfft=%d, overlap=%.0f%%)...\n', ...
-            M, nfft, cfg.freq.BlockOverlap * 100);
+    fprintf('[acbeam.csm.build] Computing CSM (%d mics, nfft=%d, overlap=%.0f%%, Blocks=%d)...\n', ...
+            M, nfft, cfg.freq.BlockOverlap * 100,cfg.numberOfBlocks(Nsamples));
     t0 = tic;
 
     [CSM, freq] = cpsd(pp, pp, win, noverlap, nfft, fs, 'mimo');
