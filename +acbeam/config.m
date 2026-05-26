@@ -122,8 +122,10 @@ classdef config
             ...                       %   e.g. [1 3 7 12 24]
             'BWCalculus',     0,  ... % beamwidth computation
             ...                       %   0 = load BW.mat (default) | 1 = compute
-            'BWField',        0   ... % field assumption for beamwidth
-            )                         %   0 = far field (default) | 1 = near field
+            'BWField',        0,  ... % field assumption for beamwidth
+            ...                       %   0 = far field (default) | 1 = near field
+            'HardWall',       1   ... % discount -6dB if the antenna are positioned on wall
+            )                         %   1 = on wall (default) | 0 = free
 
         % ------------------------------------------------------------------
         % CPU / GPU execution
@@ -314,6 +316,7 @@ classdef config
             fprintf('    DiagonalRemove = %d\n',               cfg.proc.DiagonalRemove);
             fprintf('    CW             = %d\n',               cfg.proc.CW);
             fprintf('    PSFNorm        = %d\n',               cfg.proc.PSFNorm);
+            fprintf('    HardWall       = %d\n',               cfg.proc.HardWall);
             fprintf('  Compute\n');
             fprintf('    use_gpu        = %d\n',               cfg.compute.use_gpu);
             if cfg.compute.use_gpu
@@ -375,8 +378,8 @@ classdef config
                 '[acbeam.config] mesh.MeshExtension must be >= 0. Got: %g', m.MeshExtension);
             assert(acbeam.utils.mustBeTextOrFunction(m.type),...
                 '[acbeam.config] mesh.type must be a string or function handle')
-            assert(islogical(m.forcedIncludeCenter),...
-                   '[acbeam.config] mesh.forceIncludeCenter must be logical. Got: %g', m.forcedIncludeCenter)
+            assert(islogical(m.forceIncludeCenter),...
+                   '[acbeam.config] mesh.forceIncludeCenter must be logical. Got: %g', m.forceIncludeCenter)
         end
 
         function check_roi_(r)
@@ -405,6 +408,8 @@ classdef config
                 '[acbeam.config] proc.BWCalculus must be 0 or 1. Got: %g', p.BWCalculus);
             assert(ismember(p.BWField, [0 1]), ...
                 '[acbeam.config] proc.BWField must be 0 or 1. Got: %g', p.BWField);
+            assert(ismember(p.HardWall, [0 1]), ...
+                '[acbeam.config] proc.HardWall must be 0 or 1. Got: %g', p.HardWall);
         end
 
         function check_compute_(c)
