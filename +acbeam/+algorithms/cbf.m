@@ -127,28 +127,11 @@ function cbf(run_file, array, mesh, cfg, options)
         warning('off', id);
     end
     % ------------------------------------------------------------------
-    % PSF and normalization reference index
-    %
-    % PSFNorm = 1 → reference point = ROI center  (cfg.roi.DeltaX/Y)
-    % PSFNorm = 0 → reference point = mesh center (mesh.center)
-    %
-    % Note: DeltaROI does NOT affect PSF or steering computation.
-    %       It only defines which grid point is the normalization ref.
+    % PSF computation
     % ------------------------------------------------------------------
     
     if isequal(options.startFrom,'firstFreq')
         PSF = acbeam.array.psf(array, mesh, cfg);   % [Ny x Nx x Nf]
-    
-        ref_x = mesh.center(1) + cfg.roi.DeltaX;
-        ref_y = mesh.center(2) + cfg.roi.DeltaY;
-        
-        Rx = cfg.roi.Rx;
-        Ry = cfg.roi.Ry;
-        roi_x_pos = mesh.X(1,:) <= ref_x + Rx/2 & mesh.X(1,:) >= ref_x - Rx/2;
-        roi_y_pos = mesh.Y(:,1) <= ref_y + Ry/2 & mesh.Y(:,1) >= ref_y - Ry/2;
-    
-    
-        PSF_roi = PSF(roi_y_pos,roi_x_pos,:);
     end
     % ------------------------------------------------------------------
     % GPU setup
@@ -156,11 +139,14 @@ function cbf(run_file, array, mesh, cfg, options)
     use_gpu = cfg.compute.use_gpu;
     if use_gpu
         try
+            g = gpuArray(ones(2));
             fprintf('[acbeam.algorithms.cbf] Running on GPU (device %d).\n', cfg.compute.gpu_device);
+            clear g
         catch ME
             if cfg.compute.fallback_cpu
                 warning('[acbeam.algorithms.cbf] GPU unavailable: %s. Falling back to CPU.', ME.message);
                 use_gpu = false;
+                cfg.compute.use_gpu = false;
             else
                 rethrow(ME);
             end
@@ -186,6 +172,12 @@ function cbf(run_file, array, mesh, cfg, options)
         apply_cw = @(~, H_k) H_k;
     end
 
+    % HardWall - Discount -6dB if the antenna are posioned on wall
+    DC = 1;
+    if cfg.proc.HardWall
+        DC = 10^(-6);
+    end
+
     % ------------------------------------------------------------------
     % Pre-allocate output matfile — enables partial writes per batch
     % File is created immediately so partial results survive interruption
@@ -199,7 +191,7 @@ function cbf(run_file, array, mesh, cfg, options)
             mf.fvec     = fvec;
             mf.mesh     = mesh;
             mf.z        = cfg.mesh.z;
-            mf.PSFroi   = gather(PSF_roi);
+            mf.PSF      = gather(PSF);
             mf.latestFreqIdx = k0;
         case 'latestFreq'
             k0 = mf.latestFreqIdx;
@@ -224,8 +216,8 @@ function cbf(run_file, array, mesh, cfg, options)
         % ------------------------------------------------------------------
         for k = k0:Nf
             % load and optionally process CSM slice
-            CSM_k = acbeam.utils.to_device(CSM.CSM(:,:,k),cfg);              % [M x M]
-            CSM_k = apply_dr(CSM_k);
+            CSM_k = CSM.CSM(:,:,k);                                         % [M x M]
+            CSM_k = apply_dr(CSM_k).*DC;                                    % Apply Diag Remove and Discount
             
             % steering vector for this frequency — never modify H in-place
             H_k = H(:,:,k); 
@@ -245,7 +237,7 @@ function cbf(run_file, array, mesh, cfg, options)
                 k_start = batch_start;
                 k_end   = k;
                 n_write = k_end - k_start + 1;
-                mf.b(:,:,k_start:k_end) = gather(b_batch(:,:,1:n_write));
+                mf.b(:,:,k_start:k_end) = b_batch(:,:,1:n_write);
                 batch_start = k + 1;
                 mf.latestFreqIdx = k_end;
                 fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', k_start, k_end, Nf);
@@ -262,8 +254,8 @@ function cbf(run_file, array, mesh, cfg, options)
             k_end = min(kb + batchFreq - 1, Nf);
             
             % load and optionally process CSM slice
-            CSM_k = acbeam.utils.to_device(CSM.CSM(:,:,kb:k_end),cfg);       % [M x M x batchFreq]
-            CSM_k = apply_dr(CSM_k);
+            CSM_k = acbeam.utils.to_device(CSM.CSM(:,:,kb:k_end),cfg);      % [M x M x batchFreq]
+            CSM_k = apply_dr(CSM_k).*DC;                                    % Apply Diag Remove and Discount
 
             % steering vector for this frequency — never modify H in-place 
             H_k   = H(:,:,kb:k_end);
