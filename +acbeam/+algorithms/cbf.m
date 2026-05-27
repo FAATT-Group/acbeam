@@ -175,7 +175,7 @@ function cbf(run_file, array, mesh, cfg, options)
     % HardWall - Discount -6dB if the antenna are posioned on wall
     DC = 1;
     if cfg.proc.HardWall
-        DC = 10^(-6);
+        DC = 10^(-0.6);
     end
 
     % ------------------------------------------------------------------
