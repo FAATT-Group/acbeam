@@ -1,1 +1,332 @@
-# acoustic-beamforming
+# acbeam — Acoustic Beamforming Library for MATLAB
+
+A reusable MATLAB library for conventional frequency-domain acoustic beamforming with microphone arrays. Designed to be installed once and used across multiple projects without copying code.
+
+---
+
+## Authors
+
+| Name | ORCID |
+|------|-------|
+|      |       |
+|      |       |
+
+> This library is an adaptation and modernization of the beamforming codebase developed at **USP São Carlos — Silent Aircraft Project**. The original implementation (`MainCode_r2021`, `CSMFast_r2021`, `BeamwidthCalculus_r2021`, etc.) was the starting point for the architecture and signal processing methods implemented here.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Pipeline](#pipeline)
+- [Library Structure](#library-structure)
+- [Configuration Reference](#configuration-reference)
+- [GPU Acceleration](#gpu-acceleration)
+- [References](#references)
+
+---
+
+## Overview
+
+`acbeam` computes acoustic source maps from microphone array measurements using the **Conventional Beamforming (CBF)** method in the frequency domain. The method estimates the acoustic power spectral density at each point of a scan plane by steering the array toward that point and filtering the measured Cross-Spectral Matrix (CSM).
+
+The library is organized as a MATLAB package (`+acbeam`) with sub-packages for each processing stage. It is designed to be a reusable dependency — installed once, used from any project folder without copying files.
+
+**Key features:**
+- CSM computation via MATLAB's native `cpsd(...,'mimo')` (Welch's method)
+- Vectorized steering vector with convective correction (Mach number)
+- PSF normalization and coherence-based array shading
+- GPU acceleration via `gpuArray` with automatic CPU fallback
+- Partial file I/O via `matfile` — processes large datasets without loading everything into RAM
+- Batch frequency writes for safe interruption/resumption
+
+---
+
+## Installation
+
+Clone or download the repository to a fixed location on your machine:
+
+```bash
+git clone https://github.com/your-org/acbeam.git C:/libs/acbeam
+```
+
+Then run `startup.m` **once** in MATLAB to register the library path:
+
+```matlab
+cd C:/libs/acbeam
+startup
+```
+
+After that, MATLAB remembers the path across sessions. No need to run `startup` again unless you reinstall MATLAB.
+
+**To update the library:**
+
+```bash
+cd C:/libs/acbeam
+git pull
+```
+
+Then in MATLAB (only needed after changes to class definitions):
+
+```matlab
+clear functions
+rehash
+```
+
+> **Important:** Do not work inside the `acbeam` folder. Keep your scripts, data, and results in a separate project directory.
+
+---
+
+## Quick Start
+
+```matlab
+%% 1. Create configuration object
+cfg = acbeam.config();
+cfg.physics.c          = 343.0;
+cfg.physics.Mach       = 0.088;
+cfg.freq.SampleRate    = 51200;
+cfg.freq.nfft          = 16384;
+cfg.freq.fRange        = [500 10000];
+cfg.freq.BlockOverlap  = 0.75;
+cfg.mesh.Lx            = 1.0;
+cfg.mesh.Ly            = 1.0;
+cfg.mesh.z             = 1.22;
+cfg.mesh.gridx         = 0.04;
+cfg.mesh.gridy         = 0.04;
+cfg.roi.Rx             = 0.4;
+cfg.roi.Ry             = 0.6;
+cfg.proc.DiagonalRemove = 1;
+cfg.proc.PSFNorm        = 1;
+
+% validate before running
+acbeam.config.validate(cfg);
+acbeam.config.print(cfg);
+
+%% 2. Load microphone array coordinates [M x 3] in meters
+array = load('array_35mics.txt');
+
+%% 3. Build scan plane grid
+mesh = acbeam.mesh.build(cfg);
+
+%% 4. Compute CSM (or load if already computed)
+cfg.proc.CSMCalculus = 1;   % 0 = load existing, 1 = compute
+
+%% 5. Run beamforming
+run_file = 'data/run01.mat';
+acbeam.algorithms.cbf(run_file, array, mesh, cfg);
+
+%% 6. Load and plot a frequency map
+fvec = cfg.freqVector;
+k    = find(fvec >= 2000, 1);
+[b_k, mesh] = acbeam.results.map(run_file, cfg, k=k, plot=true, ...
+                  freq_Hz=fvec(k), plotROI=true);
+
+%% 7. Compute and plot spectrum
+[spec, freq] = acbeam.results.spectrum(run_file, cfg);
+figure;
+semilogx(freq, spec, 'LineWidth', 1.5);
+xlabel('Frequency [Hz]', 'Interpreter', 'latex');
+ylabel('PSD [dB/Hz]',    'Interpreter', 'latex');
+grid on;
+```
+
+---
+
+## Pipeline
+
+```mermaid
+flowchart TD
+    A([fa:fa-file run_file.mat\nRaw microphone data]) --> B
+    C([fa:fa-sliders cfg\nacbeam.config]) --> B
+    D([fa:fa-microphone array\nMic positions M×3]) --> B
+
+    subgraph PRE [Pre-computation — once per measurement campaign]
+        B[acbeam.csm.build\nCSM M×M×Nf] --> E
+        E[acbeam.mesh.build\nScan plane grid] --> F
+        F[acbeam.steering.monopole\nSteering vectors M×Ngrid×Nf] --> G
+        G[acbeam.array.psf\nPSF Ny×Nx×Nf] --> H
+        H[acbeam.array.beamwidth\nBW per frequency]
+    end
+
+    subgraph LOOP [Frequency loop k = 1…Nf]
+        I[acbeam.csm.load\nCSM_k M×M] --> J
+        J{DiagonalRemove?} -->|yes| K[acbeam.csm.diag_remove]
+        J -->|no| L
+        K --> L{CW?}
+        L -->|yes| M[acbeam.csm.coherenceWeighting\nweight M×1]
+        L -->|no| N
+        M --> N[acbeam.algorithms.cbf\nb_k = h† CSM_k h]
+        N --> O[PSF normalization\nb_k / PSF_ref]
+        O --> P[Write to matfile\nbatch every N freqs]
+    end
+
+    subgraph POST [Post-processing]
+        Q[acbeam.results.map\nLoad map, convert to dB, plot]
+        R[acbeam.results.spectrum\nIntegrate over ROI → S f]
+    end
+
+    PRE --> LOOP
+    LOOP --> POST
+
+    style PRE  fill:none,stroke:#555,stroke-dasharray:5
+    style LOOP fill:none,stroke:#555,stroke-dasharray:5
+    style POST fill:none,stroke:#555,stroke-dasharray:5
+```
+
+---
+
+## Library Structure
+
+```
+acbeam/
+│
+├── startup.m                       run once after cloning
+│
+└── +acbeam/
+    │
+    ├── config.m                    classdef — configuration object
+    │     acbeam.config()           create with defaults
+    │     acbeam.config.validate()  check consistency
+    │     acbeam.config.print()     display summary
+    │     cfg.freqVector            dependent: frequency vector [Hz]
+    │     cfg.freqResolution        dependent: bin width [Hz]
+    │     cfg.numberOfBlocks(N)     method: number of Welch blocks
+    │
+    ├── +csm/                       cross-spectral matrix
+    │   ├── build.m                 compute CSM from raw data, save v7.3
+    │   ├── load.m                  load full CSM or single frequency slice
+    │   ├── diag_remove.m           zero main diagonal
+    │   └── coherenceWeighting.m    per-mic coherence weights [M×1]
+    │
+    ├── +mesh/                      scan plane grid
+    │   ├── build.m                 dispatch to mesh type
+    │   └── rectangular.m           uniform Cartesian grid
+    │
+    ├── +steering/                  array steering (propagation models)
+    │   └── monopole.m              free-field monopole + Mach correction
+    │
+    ├── +array/                     array characterization
+    │   ├── psf.m                   Point Spread Function [Ny×Nx×Nf]
+    │   └── beamwidth.m             −3dB beamwidth per frequency [Hz]
+    │
+    ├── +algorithms/                beamforming algorithms
+    │   └── cbf.m                   Conventional Beamforming
+    │                               (DAMAS, CLEAN — future)
+    │
+    ├── +results/                   post-processing and visualization
+    │   ├── map.m                   load map, convert to dB, plot
+    │   └── spectrum.m              integrate over ROI → spectrum
+    │
+    └── +utils/                     shared utilities
+        ├── to_device.m             transfer array to GPU or CPU
+        └── mustBeTextOrFunction.m  validation helper
+```
+
+---
+
+## Configuration Reference
+
+All parameters are set on a `acbeam.config` object. Fields with their defaults:
+
+```matlab
+cfg = acbeam.config();
+
+% Physics
+cfg.physics.c          = 343.0;    % speed of sound [m/s]
+cfg.physics.Mach       = 0;        % freestream Mach number
+cfg.physics.U          = 0;        % freestream velocity [m/s]
+cfg.physics.ArrayUnit  = 1;        % 1=meters, 2=inches
+
+% Frequency
+cfg.freq.SampleRate    = 51200;    % sample rate [Hz]
+cfg.freq.nfft          = 16384;    % FFT block size (power of 2 recommended)
+cfg.freq.BlockOverlap  = 0.75;     % Welch overlap [0–1]
+cfg.freq.DataFraction  = 1.0;      % fraction of signal to use
+cfg.freq.fRange        = [0 Inf];  % frequency range to process [Hz]
+cfg.freq.window        = 'hann';   % spectral window
+
+% Mesh
+cfg.mesh.Lx            = 1.0;      % scan plane width [m]
+cfg.mesh.Ly            = 1.0;      % scan plane height [m]
+cfg.mesh.z             = 1.0;      % array-to-plane distance [m]
+cfg.mesh.Cx            = 0;        % center x [m]
+cfg.mesh.Cy            = 0;        % center y [m]
+cfg.mesh.gridx         = 0.04;     % grid spacing x [m]
+cfg.mesh.gridy         = 0.04;     % grid spacing y [m]
+cfg.mesh.type          = 'rectangular';
+cfg.mesh.forceIncludeCenter = false;
+
+% ROI
+cfg.roi.Rx             = 0.3;      % ROI width [m]
+cfg.roi.Ry             = 0.3;      % ROI height [m]
+cfg.roi.DeltaX         = 0;        % ROI center offset x [m]
+cfg.roi.DeltaY         = 0;        % ROI center offset y [m]
+
+% Processing
+cfg.proc.CSMCalculus    = 0;       % 0=load, 1=compute
+cfg.proc.DiagonalRemove = 1;       % remove CSM diagonal
+cfg.proc.CW             = 0;       % coherence weighting
+cfg.proc.PSFNorm        = 1;       % PSF normalization
+cfg.proc.ArrayReduction = 0;       % use mic subset
+
+% Compute
+cfg.compute.use_gpu      = false;  % enable GPU
+cfg.compute.gpu_device   = 1;      % GPU device index
+cfg.compute.fallback_cpu = true;   % warn and fall back if GPU fails
+
+% Plot
+cfg.plot.DR            = 6;        % dynamic range [dB]
+cfg.plot.MapColor      = 1;        % 0=gray, 1=hot
+cfg.plot.SaveMaps      = 2;        % 0=no, 1=pdf, 2=png, 3=eps, 4=fig, 5=svg, 6=all
+cfg.plot.xl            = [-0.5 0.5];
+cfg.plot.yl            = [-0.5 0.5];
+```
+
+**Computed properties** (read-only, no need to set):
+
+```matlab
+cfg.freqResolution        % → SampleRate / nfft  [Hz]
+cfg.freqVector            % → frequency vector filtered by fRange [Hz]
+cfg.numberOfBlocks(N)     % → number of Welch blocks for N samples
+```
+
+---
+
+## GPU Acceleration
+
+GPU acceleration is disabled by default. To enable:
+
+```matlab
+cfg.compute.use_gpu    = true;
+cfg.compute.gpu_device = 1;      % index from gpuDeviceCount
+```
+
+Requires the MATLAB **Parallel Computing Toolbox** and a CUDA-capable GPU.
+
+The heaviest operations (`cpsd` in CSM build, steering vector computation, PSF, CBF inner loop) all transfer data to GPU before computation and gather results back to CPU before saving. If the GPU is unavailable at runtime, a warning is issued and execution continues on CPU (`fallback_cpu = true`).
+
+**Memory note:** the steering vector `H [M × Ngrid × Nf]` is kept on CPU and loaded slice-by-slice inside the beamforming loop to avoid saturating GPU VRAM. The GPU loop in `cbf.m` processes frequencies in batches via `pagemtimes` for maximum throughput.
+
+---
+
+## References
+
+- Amaral, F.R., Pagani Jr., C.C., Medeiros, M.A.F. (2019). Improvements in closed-section wind-tunnel beamforming experiments of acoustic sources distributed along a line. *Applied Acoustics*, 156, 336–350.
+
+- Amaral, F.R., et al. (2018). Slat noise from an MD30P30N airfoil at extreme angles of attack. *AIAA Journal*, 56(3), 964–978.
+
+- Brooks, T.F. and Humphreys, W.M. (2006). A Deconvolution Approach for the Mapping of Acoustic Sources (DAMAS) determined from phased microphone arrays. *Journal of Sound and Vibration*, 294, 856–879.
+
+- Sijtsma, P. (2010). Experimental techniques for identification and characterisation of noise sources. *NLR Technical Report* NLR-TP-2010-549.
+
+- Welch, P.D. (1967). The use of fast Fourier transform for the estimation of power spectra. *IEEE Transactions on Audio and Electroacoustics*, 15(2), 70–73.
+
+- Sarradj, E. (2012). Three-Dimensional Acoustic Source Mapping with Different Beamforming Steering Vector Formulations. *Advances in Acoustics and Vibration*, 2012.
+
+---
+
+## License
+
+<!-- Add license here -->
