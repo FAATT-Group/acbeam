@@ -89,7 +89,7 @@ function build(run_file, cfg)
     Nsamples = numel(data.(names{1}).y_values.values);
     pp = zeros(Nsamples, M);
     for i = 1:M
-        pp(:, i) = data.(names{i}).y_values.values;
+        pp(:, i) = detrend(data.(names{i}).y_values.values,'constant');     % Remove DC
     end
 
     % ------------------------------------------------------------------
@@ -120,7 +120,7 @@ function build(run_file, cfg)
             M, nfft, cfg.freq.BlockOverlap * 100,cfg.numberOfBlocks(Nsamples));
     t0 = tic;
 
-    [CSM, freq] = cpsd(pp, pp, win, noverlap, nfft, fs, 'mimo');
+    [CSM, freq] = cpsd(pp, pp, win, noverlap, nfft, fs,"onesided", 'mimo');
 
     % ------------------------------------------------------------------
     % Frequency range filter — applied before saving (reduces file size)
