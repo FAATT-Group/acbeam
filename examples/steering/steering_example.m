@@ -17,7 +17,7 @@ h = acbeam.steering.monopole(arrayData, mesh, cfg);
 toc
 %% Plot steering vector - Colormap
 close all
-f = 1000;
+f = 1500;
 mic=[1,5,10];
 
 [~, k] = min(abs(cfg.freqVector-f));
