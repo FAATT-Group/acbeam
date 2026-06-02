@@ -311,7 +311,7 @@ classdef config
             fprintf('    z              = %.3f m\n',           cfg.mesh.z);
             fprintf('    Gridx x Gridy  = %.3f x %.3f m\n',          cfg.mesh.gridx, cfg.mesh.gridy);
             fprintf('  ROI\n');
-            fprintf('    Rx x Ry        = %.3f x %.3f m\n',   cfg.roi.x, cfg.roi.y);
+            fprintf('    Rx x Ry        = %.3f x %.3f m\n',   cfg.roi.Rx, cfg.roi.Ry);
             fprintf('  Processing\n');
             fprintf('    DiagonalRemove = %d\n',               cfg.proc.DiagonalRemove);
             fprintf('    CW             = %d\n',               cfg.proc.CW);
@@ -383,10 +383,10 @@ classdef config
         end
 
         function check_roi_(r)
-            assert(isnumeric(r.x) && r.x > 0, ...
-                '[acbeam.config] roi.x must be a positive scalar. Got: %g', r.x);
-            assert(isnumeric(r.y) && r.y > 0, ...
-                '[acbeam.config] roi.y must be a positive scalar. Got: %g', r.y);
+            assert(isnumeric(r.Rx) && r.Rx > 0, ...
+                '[acbeam.config] roi.Rx must be a positive scalar. Got: %g', r.Rx);
+            assert(isnumeric(r.Ry) && r.Ry > 0, ...
+                '[acbeam.config] roi.Ry must be a positive scalar. Got: %g', r.Ry);
         end
 
         function check_proc_(p)
