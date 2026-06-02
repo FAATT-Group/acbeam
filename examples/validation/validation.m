@@ -108,23 +108,25 @@ clc
 mics = [1,5,10];
 h_k = h(mics,:,k);
 
-
-G_k = G(mics,:);
-G_k_norm = G_k./sqrt(((abs(G_k)).*(abs(G_k))));
-
+G_k_norm = zeros(size(G));
+for n=1:size(G,2)
+    G_k = G(:,n);
+    G_k_norm(:,n) = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
+end
 
 
 figure
 for i=1:length(mics)
+    pos = mics(i);
     h_k_grid = reshape(h_k(i,:), mesh.gridSize);
-    G_k_norm_grid = reshape(G_k_norm(i,:), mesh.gridSize);
+    G_k_norm_grid = reshape(G_k_norm(pos,:), mesh.gridSize);
 
     subplot(2,3,i)
     contourf(mesh.X, mesh.Y, abs(h_k_grid))
     title(sprintf('mic %d - h_k',mics(i)))
     subplot(2,3,i+3)
     contourf(mesh.X, mesh.Y, abs(G_k_norm_grid))
-    title(sprintf('mic %d - h_k',mics(i)))
+    title(sprintf('mic %d - G_k',mics(i)))
 end
 
 %% Conventional beamforming
