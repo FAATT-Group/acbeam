@@ -95,7 +95,7 @@ function [b_k, mesh, matFileObj] = map(run_file, cfg, options)
     % ------------------------------------------------------------------
     [filepath, name, ~] = fileparts(run_file);
     dirpath  = fullfile(filepath, name, options.method);
-    nameFile = acbeam.results.cbf_filename_(cfg, name);
+    nameFile = acbeam.utils.filename(cfg, name, options.method);
     dataPath = fullfile(dirpath, nameFile);
 
     if ~isfile(dataPath)
