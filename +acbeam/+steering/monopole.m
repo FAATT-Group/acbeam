@@ -191,7 +191,7 @@ function h = monopole(array, mesh, cfg)
     % ensures the CBF output is independent of the array aperture.
     % ------------------------------------------------------------------
     sum_A = sum(A, 1);              % [1 x Ngrid]
-    norm  = sqrt(sum_A .* sum_A);  % [1 x Ngrid]
+    norm  = sqrt(sum_A);             % [1 x Ngrid]
 
     % ------------------------------------------------------------------
     % Steering vector — broadcasting over frequency
@@ -209,7 +209,7 @@ function h = monopole(array, mesh, cfg)
     ph_3d  = reshape(phase, M, Ngrid, 1);                            % [M x Ngrid x 1]
     norm3d = reshape(norm,  1, Ngrid, 1);                            % [1 x Ngrid x 1]
 
-    h = A_3d .* exp(-1j * ph_3d .* omega) ./ norm3d;                % [M x Ngrid x Nf]
+    h = A_3d .* exp(-1j * ph_3d .* omega) ./ norm3d;                 % [M x Ngrid x Nf]
 
     % h = gather(h);  % no-op on CPU
 
