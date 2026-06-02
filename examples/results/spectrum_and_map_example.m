@@ -5,8 +5,7 @@ close all
 
 %% Path File
 run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
-oldBfData = load("E:\Widmark\acbeam-test\USP-CODE\10ms\CBF\Spectrum_CBF_0_10000Hz_6dB_L1_1.1m_dxy0.04m_D0_0m_z0.645m_I0.3_0.8m_d0.025_0m_10ms.mat");
-oldMap = load("E:\Widmark\acbeam-test\USP-CODE\10ms\CBF\CBF_1000Hz_Ext0_L1_1.1m_dxy0.04m_D0_0m_z0.645m_10ms.mat");
+
 % Nsamples
 data = load(run_file);
 Nsamples = data.Signal_00.x_values.number_of_values;
@@ -49,24 +48,6 @@ acbeam.config.validate(cfg);
 acbeam.config.print(cfg);
 
 fprintf('Number of Blocks: %d\n', cfg.numberOfBlocks(Nsamples))
-%% Compute or load spectrum
-tic
-[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=false);
-toc
-
-%% Plot
-Pref_sq = 20*10^(-6);
-figure
-loglog(freq, spec, DisplayName='acbeam')
-hold on
-% loglog(oldBfData.frequency, 10.^(oldBfData.Spectrum/10), DisplayName='old')
-loglog(oldBfData.frequency,Pref_sq^2* 10.^(oldBfData.Spectrum/10), DisplayName='old')
-hold off
-title('Spectrum Analysis Comparison')
-xlabel('f [Hz]')
-ylabel('PSD [Pa^2/Hz]')
-grid on
-legend()
 
 %% Compute or load spectrum
 tic
@@ -77,8 +58,6 @@ toc
 figure
 semilogx(freq, spec, DisplayName='acbeam')
 hold on
-semilogx(oldBfData.frequency,oldBfData.Spectrum, DisplayName='old')
-hold off
 title('Spectrum Analysis Comparison')
 xlabel('f [Hz]')
 ylabel('PSD [dB]')
@@ -95,16 +74,6 @@ toc
 
 figure(Position=[100 100 600 500])
 contourf(mesh.X,mesh.Y, abs(b_k))
-cmap = colormap(hot);
-cmap = flipud(cmap);
-cmap = colormap(cmap);
-c = colorbar;
-%% 
-b = 10*log10(abs(oldMap.b(:,:,1)/(4*10^(-10))));
-[X,Y] = meshgrid(oldMap.x,oldMap.y);
-
-figure(Position=[100 100 600 500])
-contourf(X,Y,b)
 cmap = colormap(hot);
 cmap = flipud(cmap);
 cmap = colormap(cmap);

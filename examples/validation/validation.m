@@ -3,11 +3,9 @@ clc
 clear all
 close all
 
+
 %% Path File
 run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
-oldBfData = load("E:\Widmark\acbeam-test\USP-CODE\10ms\CBF\Spectrum_CBF_0_10000Hz_6dB_L1_1.1m_dxy0.04m_D0_0m_z0.645m_I0.3_0.8m_d0.025_0m_10ms.mat");
-oldMap = load("E:\Widmark\acbeam-test\USP-CODE\10ms\CBF\CBF_1000Hz_Ext0_L1_1.1m_dxy0.04m_D0_0m_z0.645m_10ms.mat");
-oldCSM = load("E:Widmark\acbeam-test\USP-CODE\10ms\CSM_51200Hz_0_3.125_1600_1603.125_3.125_2000_2003.125_3.125_10000_Hz_Overlap_0.75_10ms.mat");
 
 % Nsamples
 data = load(run_file);
@@ -60,21 +58,36 @@ mesh = acbeam.mesh.build(cfg);
 opt = detectImportOptions('array24mics.txt');
 arrayData = readmatrix('array24mics.txt', opt);
 
+%% Load old data
+run_file_old = 'E:\Widmark\acbeam-test\USP-CODE\10ms.mat';
+[dirpath, name,~] = fileparts(run_file_old);
+
+% load spectrum
+dirpath = fullfile(dirpath,name,'CBF');
+
+oldBfData = load(fullfile(dirpath,'\Spectrum_CBF_0_10000Hz_6dB_L1_1.1m_dxy0.04m_D0_0m_z0.645m_I0.3_0.8m_d0.025_0m_10ms.mat'));
+
+% load beamforming data
+fselect = 1000;
+name = sprintf("CBF_%dHz_Ext0_L1_1.1m_dxy0.04m_D0_0m_z0.645m_10ms.mat", fselect);
+filepath = fullfile(dirpath,name);
+oldMap = load(filepath);
+
 %% Compare steering
 h = acbeam.steering.monopole(arrayData,mesh,cfg);
-% G = acbeam.steering.steering_maincode(arrayData,mesh,cfg);
-G = load('steering_vector.mat');
-G = G.G;
+h = gather(h);
+G = oldMap.e;
 %% plot
-f = 1500;
-[~, k] = min(abs(cfg.freqVector-f));
-h_k = h(:,1,k);
-G_k = G(:,1,k);
+[~, k] = min(abs(cfg.freqVector-fselect));
+
+n = 783;
+figure
+h_k = h(:,n,k);
+G_k = G(:,n);
 
 G_k_norm = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
 mics = 1:24;
 
-figure
 subplot(1,2,1)
 plot(mics, abs(h_k),'b', DisplayName='New')
 hold on
@@ -87,9 +100,32 @@ ylabel('Steering vector')
 
 subplot(1,2,2)
 diff_s = abs(h_k - G_k_norm);
-
 semilogy(mics, diff_s)
+hold on
 
+%% Plot
+clc
+mics = [1,5,10];
+h_k = h(mics,:,k);
+
+
+G_k = G(mics,:);
+G_k_norm = G_k./sqrt(((abs(G_k)).*(abs(G_k))));
+
+
+
+figure
+for i=1:length(mics)
+    h_k_grid = reshape(h_k(i,:), mesh.gridSize);
+    G_k_norm_grid = reshape(G_k_norm(i,:), mesh.gridSize);
+
+    subplot(2,3,i)
+    contourf(mesh.X, mesh.Y, abs(h_k_grid))
+    title(sprintf('mic %d - h_k',mics(i)))
+    subplot(2,3,i+3)
+    contourf(mesh.X, mesh.Y, abs(G_k_norm_grid))
+    title(sprintf('mic %d - h_k',mics(i)))
+end
 
 %% Conventional beamforming
 tic
@@ -170,7 +206,7 @@ semilogx(cfg.freqVector, oldCSM_xy,'k')
 figure
 semilogx(cfg.freqVector,ratio)
 
-
+%%
 %% Compute or load spectrum
 tic
 [spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=false);
@@ -202,6 +238,67 @@ cmap = colormap(cmap);
 c = colorbar;
 %% 
 b = 10*log10(abs(oldMap.b(:,:,2)/(4*10^(-10))));
+[X,Y] = meshgrid(oldMap.x,oldMap.y);
+
+figure(Position=[100 100 600 500])
+contourf(X,Y,b)
+cmap = colormap(hot);
+cmap = flipud(cmap);
+cmap = colormap(cmap);
+c = colorbar;
+
+%% Compute or load spectrum
+tic
+[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=false);
+toc
+
+%% Plot
+Pref_sq = 20*10^(-6);
+figure
+loglog(freq, spec, DisplayName='acbeam')
+hold on
+% loglog(oldBfData.frequency, 10.^(oldBfData.Spectrum/10), DisplayName='old')
+loglog(oldBfData.frequency,Pref_sq^2* 10.^(oldBfData.Spectrum/10), DisplayName='old')
+hold off
+title('Spectrum Analysis Comparison')
+xlabel('f [Hz]')
+ylabel('PSD [Pa^2/Hz]')
+grid on
+legend()
+
+%% Compute or load spectrum
+tic
+[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=true);
+toc
+
+%% Plot
+figure
+semilogx(freq, spec, DisplayName='acbeam')
+hold on
+semilogx(oldBfData.frequency,oldBfData.Spectrum, DisplayName='old')
+hold off
+title('Spectrum Analysis Comparison')
+xlabel('f [Hz]')
+ylabel('PSD [dB]')
+grid on
+legend()
+ylim([0, max(spec)])
+
+%% Map
+f = 1000;
+[~,k] = min(abs(cfg.freqVector  - f));
+tic 
+[b_k, mesh] = acbeam.results.map(run_file,cfg,k=k);
+toc
+
+figure(Position=[100 100 600 500])
+contourf(mesh.X,mesh.Y, abs(b_k))
+cmap = colormap(hot);
+cmap = flipud(cmap);
+cmap = colormap(cmap);
+c = colorbar;
+%% 
+b = 10*log10(abs(oldMap.b(:,:,1)/(4*10^(-10))));
 [X,Y] = meshgrid(oldMap.x,oldMap.y);
 
 figure(Position=[100 100 600 500])
