@@ -4,7 +4,7 @@ clear all
 close all
 
 %% Path File
-run_file = 'E:\Widmark\acbeam-test\10ms.mat';
+run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
 %% Create config object
 cfg = acbeam.config();
 cfg.compute.use_gpu = true;
