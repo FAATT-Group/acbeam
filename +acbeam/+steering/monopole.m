@@ -1,4 +1,4 @@
-function h = monopole(array, mesh, cfg)
+function h = monopole(array, mesh, cfg,options)
 % ACBEAM.STEERING.MONOPOLE  Computes the steering vector for monopole sources.
 %
 % USAGE
@@ -44,6 +44,9 @@ function h = monopole(array, mesh, cfg)
 %             .freqVector       frequency vector (dependent property)    [Hz]
 %             .compute.use_gpu  enable GPU acceleration
 %
+% OPTIONS (name-value)
+%   normalized logical          apply normalization (default = true)
+%
 % OUTPUT
 %   h   [M x Ngrid x Nf]   normalized steering vector (complex)
 %
@@ -79,6 +82,7 @@ function h = monopole(array, mesh, cfg)
         array (:,3) double
         mesh  struct
         cfg   (1,1) acbeam.config
+        options.normalized logical = true
     end
 
     arguments (Output)
@@ -185,14 +189,16 @@ function h = monopole(array, mesh, cfg)
     % Normalization factor (per grid point)
     %
     %   norm(n) = sqrt( sum_m A(m,n) * sum_m' A(m',n) )
-    %           = sqrt( (sum_m A) * (sum_m A) )   [1 x Ngrid]
+    %           = sqrt( sum_m (A .* A) )   [1 x Ngrid]
     %
     % This normalization follows Eq. (2) in Amaral et al. (2019) and
     % ensures the CBF output is independent of the array aperture.
     % ------------------------------------------------------------------
-    sum_A = sum(A, 1);              % [1 x Ngrid]
-    norm  = sqrt(sum_A);             % [1 x Ngrid]
-
+             
+    norm = acbeam.utils.to_device(ones(1,Ngrid),cfg);  % [1 x Ngrid]
+    if options.normalized
+        norm = sqrt(sum(A.*A,1));
+    end
     % ------------------------------------------------------------------
     % Steering vector — broadcasting over frequency
     %
