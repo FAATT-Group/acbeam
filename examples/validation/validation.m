@@ -19,6 +19,7 @@ cfg.physics.U = 10;
 cfg.physics.Mach = cfg.physics.U/cfg.physics.c;
 
 % Freq
+cfg.freq.nfft = 2^14;
 cfg.freq.fRange = [0 10000];
 
 % Mesh
@@ -146,11 +147,14 @@ tic
 [spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=true);
 toc
 
-%% Plot
+%% Plot Spectrum
+close all
+
 figure
 semilogx(freq, spec, DisplayName='acbeam')
 hold on
 semilogx(oldBfData.frequency,oldBfData.Spectrum, DisplayName='old')
+
 hold off
 title('Spectrum Analysis Comparison')
 xlabel('f [Hz]')
@@ -159,26 +163,68 @@ grid on
 legend()
 ylim([0, max(spec)])
 
-%% Map
-f = 1000;
-[~,k] = min(abs(cfg.freqVector  - f));
-tic 
-[b_k, mesh] = acbeam.results.map(run_file,cfg,k=k);
+%% Compute or load spectrum
+cfg.proc.PSFNorm = false;
+tic
+[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=true);
 toc
+%% Plot Spectrum without PSF normalization
 
-figure(Position=[100 100 600 500])
-contourf(mesh.X,mesh.Y, abs(b_k))
-cmap = colormap(hot);
-cmap = flipud(cmap);
-cmap = colormap(cmap);
-c = colorbar;
-%% 
-b = 10*log10(abs(oldMap.b(:,:,1)/(4*10^(-10))));
-[X,Y] = meshgrid(oldMap.x,oldMap.y);
+close all
 
-figure(Position=[100 100 600 500])
-contourf(X,Y,b)
-cmap = colormap(hot);
-cmap = flipud(cmap);
-cmap = colormap(cmap);
-c = colorbar;
+figure
+semilogx(freq, spec, DisplayName='acbeam')
+hold on
+semilogx(oldBfData.frequency,oldBfData.Spectrum_noPSF, DisplayName='old')
+
+hold off
+title('Spectrum Analysis (No PSF normalization) Comparison')
+xlabel('f [Hz]')
+ylabel('PSD [dB]')
+grid on
+legend()
+ylim([0, max(spec)])
+
+%% plot strouhal
+
+D = 50.8/1000;
+V = 10;
+St = @(f) f.*D./V;
+
+
+figure
+semilogx(St(freq), spec, DisplayName='acbeam')
+hold on
+semilogx(St(oldBfData.frequency),oldBfData.Spectrum, DisplayName='old')
+
+xline(0.2,'k--', HandleVisibility='off')
+xline(0.15,'k--', HandleVisibility='off', Label='St = 0.15')
+xline(0.15*5,'k--', HandleVisibility='off', Label='St = 0.15*5')
+hold off
+title('Spectrum Analysis Comparison')
+xlabel('St')
+ylabel('PSD [dB]')
+grid on
+legend()
+ylim([0, max(spec)])
+
+%% Compare PSF
+close all
+[~, ~, mf] = acbeam.results.map(run_file,cfg,k=k);
+psf_old = oldMap.b(:,:,2);
+psf_new = mf.PSF(:,:,k);
+
+ddiff = psf_new - psf_old;
+
+figure
+t = tiledlayout(1,3);
+nexttile
+surf(mesh.X,mesh.Y,psf_old)
+
+nexttile
+surf(mesh.X,mesh.Y,psf_new)
+
+nexttile
+surf(mesh.X,mesh.Y,ddiff)
+zlim([-1,1])
+
