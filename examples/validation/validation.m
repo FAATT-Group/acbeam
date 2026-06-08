@@ -74,18 +74,23 @@ filepath = fullfile(dirpath,name);
 oldMap = load(filepath);
 
 %% Compare steering
+[X,Y] = meshgrid(oldMap.x,oldMap.y);
+mesh.X =  X;
+mesh.Y = Y;
 h = acbeam.steering.monopole(arrayData,mesh,cfg);
 h = gather(h);
 G = oldMap.e;
 %% plot
 [~, k] = min(abs(cfg.freqVector-fselect));
 
-n = 783;
+n = 100;
 figure
 h_k = h(:,n,k);
 G_k = G(:,n);
 
 G_k_norm = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
+% G_k_norm = G_k;
+
 mics = 1:24;
 
 subplot(1,2,1)
@@ -112,6 +117,8 @@ G_k_norm = zeros(size(G));
 for n=1:size(G,2)
     G_k = G(:,n);
     G_k_norm(:,n) = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
+
+    % G_k_norm(:,n) = G_k;
 end
 
 
@@ -133,140 +140,6 @@ end
 tic
 acbeam.algorithms.cbf(run_file,arrayData,mesh,cfg,saveBatch=2^8)
 toc
-
-%% Compare csm
-f = 1000;
-k = find(cfg.freqVector == f);
-
-newCSM = acbeam.csm.load(run_file,cfg,k = k).*10^(-0.6);
-
-Sxx_new = diag(newCSM);
-Sxx_old = diag(oldCSM.CSM(:,:,k));
-
-Sxy_new = abs(diag(newCSM,1));
-Sxy_old = abs(diag(oldCSM.CSM(:,:,k),1));
-
-Sxy_new2 = abs(diag(newCSM,-1));
-Sxy_old2 = abs(diag(oldCSM.CSM(:,:,k),-1));
-
-
-mics = 1:24;
-figure
-
-subplot(1,3,1)
-semilogy(mics,Sxx_old,'k')
-hold on
-semilogy(mics,Sxx_new,'b')
-hold off
-
-title('Main Diag')
-xlabel('Mics')
-ylabel('Sxx')
-
-grid on
-
-mics = 1:23;
-subplot(1,3,2)
-semilogy(mics,Sxy_old,'k')
-hold on
-semilogy(mics,Sxy_new,'b')
-hold off
-
-title('Sup Diag')
-xlabel('Mics')
-ylabel('Sxy')
-
-grid on
-
-subplot(1,3,3)
-semilogy(mics,Sxy_old2,'k')
-hold on
-semilogy(mics,Sxy_new2,'b')
-hold off
-
-title('Sub Diag')
-xlabel('Mics')
-ylabel('Sxy')
-
-grid on
-
-%% Compare csm 2
-close all
-clc
-pref = (20e-6)^2;
-newCSM = acbeam.csm.load(run_file,cfg);
-newCSM = 10*log10(abs(squeeze(newCSM(1,2,:).*10^(-0.6)))./((20e-6)^2));
-
-oldCSM_xy = 10*log10(squeeze(abs(oldCSM.CSM(1,2,:)))./((20e-6)^2));
-ratio = oldCSM_xy - newCSM;
-
-figure
-semilogx(cfg.freqVector, newCSM,'b')
-hold on
-semilogx(cfg.freqVector, oldCSM_xy,'k')
-
-figure
-semilogx(cfg.freqVector,ratio)
-
-%%
-%% Compute or load spectrum
-tic
-[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=false);
-toc
-
-%% Plot
-figure
-loglog(freq, spec, DisplayName='acbeam')
-hold on
-loglog(oldBfData.frequency, 10.^(oldBfData.Spectrum/10), DisplayName='old')
-hold off
-title('Spectrum Analysis Comparison')
-xlabel('f [Hz]')
-ylabel('PSD [Pa^2/Hz]')
-grid on
-legend()
-%% Map
-f = 1000;
-[~,k] = min(abs(cfg.freqVector  - f));
-tic 
-[b_k, mesh] = acbeam.results.map(run_file,cfg,k=100);
-toc
-
-figure(Position=[100 100 600 500])
-contourf(mesh.X,mesh.Y, abs(b_k))
-cmap = colormap(hot);
-cmap = flipud(cmap);
-cmap = colormap(cmap);
-c = colorbar;
-%% 
-b = 10*log10(abs(oldMap.b(:,:,2)/(4*10^(-10))));
-[X,Y] = meshgrid(oldMap.x,oldMap.y);
-
-figure(Position=[100 100 600 500])
-contourf(X,Y,b)
-cmap = colormap(hot);
-cmap = flipud(cmap);
-cmap = colormap(cmap);
-c = colorbar;
-
-%% Compute or load spectrum
-tic
-[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=false);
-toc
-
-%% Plot
-Pref_sq = 20*10^(-6);
-figure
-loglog(freq, spec, DisplayName='acbeam')
-hold on
-% loglog(oldBfData.frequency, 10.^(oldBfData.Spectrum/10), DisplayName='old')
-loglog(oldBfData.frequency,Pref_sq^2* 10.^(oldBfData.Spectrum/10), DisplayName='old')
-hold off
-title('Spectrum Analysis Comparison')
-xlabel('f [Hz]')
-ylabel('PSD [Pa^2/Hz]')
-grid on
-legend()
 
 %% Compute or load spectrum
 tic
