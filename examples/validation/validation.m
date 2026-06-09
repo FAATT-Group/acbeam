@@ -19,6 +19,7 @@ cfg.physics.U = 10;
 cfg.physics.Mach = cfg.physics.U/cfg.physics.c;
 
 % Freq
+cfg.freq.BlockOverlap = 0.5;
 cfg.freq.nfft = 2^14;
 cfg.freq.fRange = [0 10000];
 
@@ -50,7 +51,6 @@ acbeam.config.validate(cfg);
 acbeam.config.print(cfg);
 
 fprintf('Number of Blocks: %d\n', cfg.numberOfBlocks(Nsamples))
-
 
 %% generate mesh
 mesh = acbeam.mesh.build(cfg);
@@ -87,17 +87,19 @@ G = oldMap.e;
 n = 100;
 figure
 h_k = h(:,n,k);
-G_k = G(:,n);
+G_k = conj(G(:,n));
 
 G_k_norm = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
+
+% G_k_norm = G_k./sqrt(abs(G_k));
 % G_k_norm = G_k;
 
 mics = 1:24;
 
 subplot(1,2,1)
-plot(mics, abs(h_k),'b', DisplayName='New')
+plot(mics, imag(h_k),'b', DisplayName='New')
 hold on
-plot(mics, abs(G_k_norm),'k', DisplayName='Old')
+plot(mics, imag(G_k_norm),'k', DisplayName='Old')
 
 legend()
 
@@ -111,12 +113,12 @@ hold on
 
 %% Plot
 clc
-mics = [1,5,10];
+mics = [2,5,10];
 h_k = h(mics,:,k);
 
 G_k_norm = zeros(size(G));
 for n=1:size(G,2)
-    G_k = G(:,n);
+    G_k = conj(G(:,n));
     G_k_norm(:,n) = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
 
     % G_k_norm(:,n) = G_k;
@@ -130,10 +132,10 @@ for i=1:length(mics)
     G_k_norm_grid = reshape(G_k_norm(pos,:), mesh.gridSize);
 
     subplot(2,3,i)
-    contourf(mesh.X, mesh.Y, abs(h_k_grid))
+    contourf(mesh.X, mesh.Y, real(h_k_grid))
     title(sprintf('mic %d - h_k',mics(i)))
     subplot(2,3,i+3)
-    contourf(mesh.X, mesh.Y, abs(G_k_norm_grid))
+    contourf(mesh.X, mesh.Y, real(G_k_norm_grid))
     title(sprintf('mic %d - G_k',mics(i)))
 end
 
