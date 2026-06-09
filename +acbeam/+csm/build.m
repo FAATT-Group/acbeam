@@ -119,7 +119,7 @@ function build(run_file, cfg)
     fprintf('[acbeam.csm.build] Computing CSM (%d mics, nfft=%d, overlap=%.0f%%, Blocks=%d)...\n', ...
             M, nfft, cfg.freq.BlockOverlap * 100,cfg.numberOfBlocks(Nsamples));
     t0 = tic;
-
+    % freq_vec = acbeam.utils.to_device(cfg.freqVector,cfg);
     [CSM, freq] = cpsd(pp, pp, win, noverlap, nfft, fs,"onesided", 'mimo');
 
     % ------------------------------------------------------------------
@@ -128,7 +128,7 @@ function build(run_file, cfg)
     pos = (freq >= fmin) & (freq <= fmax);
     CSM = CSM(pos, :, :);                      % [Nf x M x M]
     CSM = permute(CSM, [2 3 1]);               % → [M x M x Nf]
-
+    % CSM = CSM./(16);
     % ------------------------------------------------------------------
     % Gather from GPU and save
     % ------------------------------------------------------------------
