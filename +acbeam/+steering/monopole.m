@@ -144,8 +144,8 @@ function h = monopole(array, mesh, cfg,options)
     % Shape: [Ngrid x M]
     % ------------------------------------------------------------------
     grid_sq = sum(grid_points .^ 2, 2);                              % [Ngrid x 1]
-    mic_sq  = sum(array .^ 2, 2)';                                   % [1 x M]
-    r_mn    = sqrt(grid_sq + mic_sq - 2 * (grid_points * array'));   % [Ngrid x M]
+    mic_sq  = transpose(sum(array .^ 2, 2));                                   % [1 x M]
+    r_mn    = sqrt(grid_sq + mic_sq - 2 * (grid_points * transpose(array)));   % [Ngrid x M]
 
     % ------------------------------------------------------------------
     % Convective correction (Mach number)
@@ -165,13 +165,13 @@ function h = monopole(array, mesh, cfg,options)
     %   R_mn        = r_mn * sqrt(1 - Ma^2 * sinTheta_mn^2)
     %   te          = (-Ma * x_mn + R_mn) / ((1 - Ma^2) / c)
     % ------------------------------------------------------------------
-    den = (1 - Ma^2) / c;                                            % scalar
+    den = (1 - Ma^2) * c;                                            % scalar
 
     sinTheta_on = sqrt(r_on .^ 2 - grid_points(:,1) .^ 2) ./ r_on; % [Ngrid x 1]
     R_on        = r_on .* sqrt(1 - Ma^2 .* sinTheta_on .^ 2);       % [Ngrid x 1]
     t0          = (-Ma .* grid_points(:,1) + R_on) / den;            % [Ngrid x 1]
 
-    x_mn        = grid_points(:,1) - array(:,1)';                    % [Ngrid x M]
+    x_mn        = grid_points(:,1) - transpose(array(:,1));                    % [Ngrid x M]
     sinTheta_mn = sqrt(r_mn .^ 2 - x_mn .^ 2) ./ r_mn;              % [Ngrid x M]
     R_mn        = r_mn .* sqrt(1 - Ma^2 .* sinTheta_mn .^ 2);        % [Ngrid x M]
     te          = (-Ma .* x_mn + R_mn) / den;                         % [Ngrid x M]
@@ -182,8 +182,8 @@ function h = monopole(array, mesh, cfg,options)
     %   A(m,n)     = R_on(n) / R_mn(n,m)   (amplitude ratio)
     %   phase(m,n) = te(n,m) - t0(n)       (relative propagation time [s])
     % ------------------------------------------------------------------
-    A     = (R_on ./ R_mn)';    % [M x Ngrid]
-    phase = (te - t0)';         % [M x Ngrid]
+    A     = transpose((R_on ./ R_mn));    % [M x Ngrid]
+    phase = transpose((te - t0));         % [M x Ngrid]
 
     % ------------------------------------------------------------------
     % Normalization factor (per grid point)
@@ -215,7 +215,7 @@ function h = monopole(array, mesh, cfg,options)
     ph_3d  = reshape(phase, M, Ngrid, 1);                            % [M x Ngrid x 1]
     norm3d = reshape(norm,  1, Ngrid, 1);                            % [1 x Ngrid x 1]
 
-    h = A_3d .* exp(-1j * ph_3d .* omega) ./ norm3d;                 % [M x Ngrid x Nf]
+    h = A_3d .* exp(-1i * ph_3d .* omega) ./ norm3d;                 % [M x Ngrid x Nf]
 
     % h = gather(h);  % no-op on CPU
 
