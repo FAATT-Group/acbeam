@@ -19,7 +19,7 @@ cfg.physics.U = 10;
 cfg.physics.Mach = cfg.physics.U/cfg.physics.c;
 
 % Freq
-cfg.freq.BlockOverlap = 0.5;
+cfg.freq.BlockOverlap = 0.75;
 cfg.freq.nfft = 2^14;
 cfg.freq.fRange = [0 10000];
 
