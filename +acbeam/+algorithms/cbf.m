@@ -120,7 +120,7 @@ function cbf(run_file, array, mesh, cfg, options)
     % Steering vector — [M x Ngrid x Nf]
     % Computed on GPU if enabled (handled inside monopole)
     % ------------------------------------------------------------------
-    H = acbeam.steering.monopole(array, mesh, cfg);
+    H = acbeam.steering.monopole(array, mesh, cfg, normalized=false);
     
     w = warning('query','last');   % retorna struct com fields identifier, message, etc.
     if ~isempty(w)
@@ -179,6 +179,17 @@ function cbf(run_file, array, mesh, cfg, options)
         DC = 10^(-0.6);
     end
 
+    % Denominator calculation for conventional beamforming
+    % If DiagonalRemove is true, use legacy denominator: sum(A)^2 - sum(A^2)
+    % If DiagonalRemove is false, use standard denominator: sum(A^2)
+    A = abs(H(:,:,1)); % Amplitude is frequency-independent
+    if cfg.proc.DiagonalRemove
+        den = sum(A, 1).^2 - sum(A.^2, 1);
+    else
+        den = sum(A.^2, 1);
+    end
+    den_col = den.'; % [Ngrid x 1]
+
     % ------------------------------------------------------------------
     % Pre-allocate output matfile — enables partial writes per batch
     % File is created immediately so partial results survive interruption
@@ -228,6 +239,7 @@ function cbf(run_file, array, mesh, cfg, options)
             % computed as column-wise dot product to avoid [Ngrid x Ngrid]
             CH  = CSM_k * H_k;                               % [M x Ngrid]
             b_k = sum(conj(H_k) .* CH, 1).';                 % [Ngrid x 1]
+            b_k = b_k ./ den_col;                            % Apply denominator normalization
             
             % accumulate into batch buffer
             batch_idx            = mod(k-1, batch) + 1;
@@ -265,7 +277,8 @@ function cbf(run_file, array, mesh, cfg, options)
             % CBF: b(n,k) =  h_k^H * CSM_k * h_k 
             % computed as column-wise dot product to avoid [Ngrid x Ngrid]
             CH = pagemtimes(CSM_k, H_k);                                    % [M x Ngrid x batchFreq]
-            b_k = sum(conj(H_k).*CH,1);                                     % [Ngrid x 1 x batchFreq]
+            b_k = sum(conj(H_k).*CH,1);                                     % [1 x Ngrid x batchFreq]
+            b_k = b_k ./ den;                                               % Apply denominator normalization
         
             b_k = reshape(b_k, Ny, Nx, []);
             
