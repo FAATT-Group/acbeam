@@ -83,12 +83,12 @@ function mesh = rectangular(cfg, forceIncludeCenter)
         if mod(nx, 2) == 0, nx = nx + 1; end
         if mod(ny, 2) == 0, ny = ny + 1; end
 
-        x = linspace(x0, x0 + cfg.mesh.Lx, nx);
-        y = linspace(y0, y0 + cfg.mesh.Ly, ny);
-
-        % recompute actual spacing after linspace adjustment
-        gridx = mean(diff(x));
-        gridy = mean(diff(y));
+        % Keep grid spacing constant and adjust limits symmetrically around Cx/Cy
+        half_x = ((nx - 1) / 2) * gridx;
+        half_y = ((ny - 1) / 2) * gridy;
+        
+        x = cfg.mesh.Cx - half_x : gridx : cfg.mesh.Cx + half_x;
+        y = cfg.mesh.Cy - half_y : gridy : cfg.mesh.Cy + half_y;
     end
 
     % ------------------------------------------------------------------
