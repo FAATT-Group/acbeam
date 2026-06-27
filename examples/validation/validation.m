@@ -1,232 +1,190 @@
-%%
+%% acbeam validation script
+%
+% This script validates the new acbeam library implementation against
+% the legacy USP São Carlos code (USP-CODE).
+% It performs conventional beamforming (CBF) on a 16s wind tunnel data file
+% (10ms.mat, named after wind tunnel speed U=10 m/s), computes the frequency
+% spectrum (with and without PSF normalization), and compares the outputs.
+% Finally, it plots the spatial source maps at 3000 Hz.
+
 clc
 clear all
 close all
 
+%% 1. Configuration & Paths Setup
 
-%% Path File
+% Input signal file path (new implementation directory)
 run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
+if ~isfile(run_file)
+    error('Raw signal file not found: %s', run_file);
+end
 
-% Nsamples
+% Legacy code directory paths for validation data
+old_dir = 'E:\Widmark\acbeam-test\USP-CODE\10ms';
+old_spec_file = fullfile(old_dir, 'CBF', 'Spectrum_CBF_0_10000Hz_6dB_L1_1.1m_dxy0.04m_D0_0m_z0.645m_I0.3_0.8m_d0.025_0m_10ms.mat');
+old_map_file = fullfile(old_dir, 'CBF', 'CBF_3000Hz_Ext0_L1_1.1m_dxy0.04m_D0_0m_z0.645m_10ms.mat');
+
+if ~isfile(old_spec_file) || ~isfile(old_map_file)
+    error('Legacy verification files not found in: %s', old_dir);
+end
+
+% Load raw signal to get length
 data = load(run_file);
-Nsamples = data.Signal_00.x_values.number_of_values;
-%% Create config object
+names = fieldnames(data);
+Nsamples = data.(names{1}).x_values.number_of_values;
+clear data
+
+% Initialize configuration object
 cfg = acbeam.config();
-cfg.compute.use_gpu = true;
+cfg.compute.use_gpu = true; % Run on GPU if available
 
-% Wind tunnel
+% Physics parameters (freestream velocity 10 m/s)
 cfg.physics.U = 10;
-cfg.physics.Mach = cfg.physics.U/cfg.physics.c;
+cfg.physics.Mach = cfg.physics.U / cfg.physics.c;
 
-% Freq
-cfg.freq.BlockOverlap = 0.75;
-cfg.freq.nfft = 2^14;
-cfg.freq.fRange = [0 10000];
+% Frequency parameters
+cfg.freq.BlockOverlap = 0.75; % 75% overlap
+cfg.freq.nfft = 16384;        % FFT size
+cfg.freq.fRange = [0 10000];  % Frequency range
 
-% Mesh
-cfg.mesh.Lx = 1;
+% Scan Mesh configuration
+cfg.mesh.Lx = 1.0;
 cfg.mesh.Ly = 1.1;
-cfg.mesh.Cx = 0;
-cfg.mesh.Cy = 0;
+cfg.mesh.Cx = 0.0;
+cfg.mesh.Cy = 0.0;
 cfg.mesh.gridx = 0.04;
 cfg.mesh.gridy = 0.04;
-
+cfg.mesh.z = 0.645;
 cfg.mesh.forceIncludeCenter = true;
 
-cfg.mesh.z =  0.645;
-
-% ROI
+% Region of Interest (ROI) for spectrum integration
 cfg.roi.Rx = 0.3;
 cfg.roi.Ry = 0.8;
 cfg.roi.DeltaX = 0.025;
-cfg.roi.DeltaY = 0; 
+cfg.roi.DeltaY = 0.0; 
 
-% Proc
-cfg.proc.CSMCalculus = 1;
-cfg.proc.CW = 0;
-cfg.proc.HardWall = 1;
-cfg.proc.PSFNorm = 1;
+% Processing options
+cfg.proc.CSMCalculus = 1;     % Compute CSM
+cfg.proc.CW = 0;              % No coherence weighting
+cfg.proc.HardWall = 1;        % Discount 6 dB (HardWall correction)
+cfg.proc.DiagonalRemove = 1;  % Enable Diagonal Removal
 
-acbeam.config.validate(cfg);
-acbeam.config.print(cfg);
-
-fprintf('Number of Blocks: %d\n', cfg.numberOfBlocks(Nsamples))
-
-%% generate mesh
+% Generate scan mesh grid points
 mesh = acbeam.mesh.build(cfg);
 
-%% load array coordinates
-opt = detectImportOptions('array24mics.txt');
-arrayData = readmatrix('array24mics.txt', opt);
+% Load microphone array coordinates
+opt = detectImportOptions('examples/validation/array24mics.txt');
+arrayData = readmatrix('examples/validation/array24mics.txt', opt);
 
-%% Load old data
-run_file_old = 'E:\Widmark\acbeam-test\USP-CODE\10ms.mat';
-[dirpath, name,~] = fileparts(run_file_old);
 
-% load spectrum
-dirpath = fullfile(dirpath,name,'CBF');
+%% 2. Run Conventional Beamforming (CBF)
 
-oldBfData = load(fullfile(dirpath,'\Spectrum_CBF_0_10000Hz_6dB_L1_1.1m_dxy0.04m_D0_0m_z0.645m_I0.3_0.8m_d0.025_0m_10ms.mat'));
+fprintf('[Validation] Running CBF calculations (GPU=%d)...\n', cfg.compute.use_gpu);
+tic;
+acbeam.algorithms.cbf(run_file, arrayData, mesh, cfg, saveBatch=2^8);
+toc;
 
-% load beamforming data
-fselect = 1000;
-name = sprintf("CBF_%dHz_Ext0_L1_1.1m_dxy0.04m_D0_0m_z0.645m_10ms.mat", fselect);
-filepath = fullfile(dirpath,name);
-oldMap = load(filepath);
 
-%% Compare steering
-[X,Y] = meshgrid(oldMap.x,oldMap.y);
-mesh.X =  X;
-mesh.Y = Y;
-h = acbeam.steering.monopole(arrayData,mesh,cfg);
-h = gather(h);
-G = oldMap.e;
-%% plot
-[~, k] = min(abs(cfg.freqVector-fselect));
+%% 3. Spectrum Validation (Normalized by PSF)
 
-n = 100;
-figure
-h_k = h(:,n,k);
-G_k = conj(G(:,n));
+fprintf('[Validation] Computing spectrum with PSF normalization...\n');
+cfg.proc.PSFNorm = true;
+[spec_norm, freq_norm] = acbeam.results.spectrum(run_file, cfg, todB=true);
 
-G_k_norm = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
+% Load legacy spectrum for comparison
+oldBfData = load(old_spec_file);
 
-% G_k_norm = G_k./sqrt(abs(G_k));
-% G_k_norm = G_k;
-
-mics = 1:24;
-
-subplot(1,2,1)
-plot(mics, imag(h_k),'b', DisplayName='New')
+% Plot spectrum with PSF normalization comparison
+figure('Name', 'Spectrum Comparison (With PSF Normalization)', 'Position', [100 100 800 500])
+semilogx(freq_norm, spec_norm, 'b-', 'LineWidth', 1.5, 'DisplayName', 'acbeam (New)')
 hold on
-plot(mics, imag(G_k_norm),'k', DisplayName='Old')
-
-legend()
-
-xlabel('mics')
-ylabel('Steering vector')
-
-subplot(1,2,2)
-diff_s = abs(h_k - G_k_norm);
-semilogy(mics, diff_s)
-hold on
-
-%% Plot
-clc
-mics = [2,5,10];
-h_k = h(mics,:,k);
-
-G_k_norm = zeros(size(G));
-for n=1:size(G,2)
-    G_k = conj(G(:,n));
-    G_k_norm(:,n) = G_k./sqrt(((abs(G_k))'*(abs(G_k))));
-
-    % G_k_norm(:,n) = G_k;
-end
-
-
-figure
-for i=1:length(mics)
-    pos = mics(i);
-    h_k_grid = reshape(h_k(i,:), mesh.gridSize);
-    G_k_norm_grid = reshape(G_k_norm(pos,:), mesh.gridSize);
-
-    subplot(2,3,i)
-    contourf(mesh.X, mesh.Y, real(h_k_grid))
-    title(sprintf('mic %d - h_k',mics(i)))
-    subplot(2,3,i+3)
-    contourf(mesh.X, mesh.Y, real(G_k_norm_grid))
-    title(sprintf('mic %d - G_k',mics(i)))
-end
-
-%% Conventional beamforming
-tic
-acbeam.algorithms.cbf(run_file,arrayData,mesh,cfg,saveBatch=2^8)
-toc
-
-%% Compute or load spectrum
-tic
-[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=true);
-toc
-
-%% Plot Spectrum
-close all
-
-figure
-semilogx(freq, spec, DisplayName='acbeam')
-hold on
-semilogx(oldBfData.frequency,oldBfData.Spectrum, DisplayName='old')
-
+semilogx(oldBfData.frequency, oldBfData.Spectrum, 'k--', 'LineWidth', 1.5, 'DisplayName', 'Legacy (Old)')
 hold off
-title('Spectrum Analysis Comparison')
-xlabel('f [Hz]')
-ylabel('PSD [dB]')
+title('Spectrum Comparison (With PSF Normalization)', 'FontSize', 12)
+xlabel('Frequency [Hz]', 'FontSize', 10)
+ylabel('PSD [dB re 20 \muPa]', 'FontSize', 10)
 grid on
-legend()
-ylim([0, max(spec)])
+legend('Location', 'best')
+ylim([0, max(spec_norm) + 5])
 
-%% Compute or load spectrum
+
+%% 4. Spectrum Validation (Without PSF Normalization)
+
+fprintf('[Validation] Computing spectrum without PSF normalization...\n');
 cfg.proc.PSFNorm = false;
-tic
-[spec,freq, mf] = acbeam.results.spectrum(run_file,cfg,todB=true);
-toc
-%% Plot Spectrum without PSF normalization
+[spec_no_norm, freq_no_norm] = acbeam.results.spectrum(run_file, cfg, todB=true);
 
-close all
-
-figure
-semilogx(freq, spec, DisplayName='acbeam')
+% Plot spectrum without PSF normalization comparison
+figure('Name', 'Spectrum Comparison (Without PSF Normalization)', 'Position', [150 150 800 500])
+semilogx(freq_no_norm, spec_no_norm, 'b-', 'LineWidth', 1.5, 'DisplayName', 'acbeam (New)')
 hold on
-semilogx(oldBfData.frequency,oldBfData.Spectrum_noPSF, DisplayName='old')
-
+semilogx(oldBfData.frequency, oldBfData.Spectrum_noPSF, 'k--', 'LineWidth', 1.5, 'DisplayName', 'Legacy (Old)')
 hold off
-title('Spectrum Analysis (No PSF normalization) Comparison')
-xlabel('f [Hz]')
-ylabel('PSD [dB]')
+title('Spectrum Comparison (Without PSF Normalization)', 'FontSize', 12)
+xlabel('Frequency [Hz]', 'FontSize', 10)
+ylabel('PSD [dB re 20 \muPa]', 'FontSize', 10)
 grid on
-legend()
-ylim([0, max(spec)])
-
-%% plot strouhal
-
-D = 50.8/1000;
-V = 10;
-St = @(f) f.*D./V;
+legend('Location', 'best')
+ylim([0, max(spec_no_norm) + 5])
 
 
-figure
-semilogx(St(freq), spec, DisplayName='acbeam')
-hold on
-semilogx(St(oldBfData.frequency),oldBfData.Spectrum, DisplayName='old')
+%% 5. Spatial Source Map Comparison (at 3000 Hz)
 
-xline(0.2,'k--', HandleVisibility='off')
-xline(0.15,'k--', HandleVisibility='off', Label='St = 0.15')
-xline(0.15*5,'k--', HandleVisibility='off', Label='St = 0.15*5')
-hold off
-title('Spectrum Analysis Comparison')
-xlabel('St')
-ylabel('PSD [dB]')
-grid on
-legend()
-ylim([0, max(spec)])
+fprintf('[Validation] Comparing spatial beamforming maps at 3000 Hz...\n');
 
-%% Compare PSF
-close all
-[~, ~, mf] = acbeam.results.map(run_file,cfg,k=k);
-psf_old = oldMap.b(:,:,2);
-psf_new = mf.PSF(:,:,k);
+% Load new beamforming map file
+[filepath, name, ~] = fileparts(run_file);
+new_map_file = fullfile(filepath, name, 'CBF', acbeam.utils.filename(cfg, name, 'CBF'));
+new_m = load(new_map_file);
 
-ddiff = psf_new - psf_old;
+% Align frequency index for 3000 Hz in the new map
+[~, idx_3000_new] = min(abs(new_m.fvec - 3000));
+b_new_3000 = abs(new_m.b(:, :, idx_3000_new));
 
-figure
-t = tiledlayout(1,3);
+% Load old map at 3000 Hz
+old_m = load(old_map_file);
+b_old_3000 = abs(old_m.b(:, :, 1));
+
+% Convert maps to dB re 20 µPa
+Pref2 = (20e-6)^2;
+b_new_3000_db = 10 * log10(b_new_3000 / Pref2);
+b_old_3000_db = 10 * log10(b_old_3000 / Pref2);
+
+% Define dynamic range for plotting [dB]
+max_level = max([b_new_3000_db(:); b_old_3000_db(:)]);
+c_lim = [max_level - 15, max_level]; % 15 dB dynamic range
+
+% Create/retrieve grids for plotting
+[X_old, Y_old] = meshgrid(old_m.x, old_m.y);
+X_new = new_m.mesh.X;
+Y_new = new_m.mesh.Y;
+
+% Plot side-by-side spatial maps comparison
+figure('Name', 'Spatial Map Comparison at 3000 Hz', 'Position', [200 200 1200 500])
+t = tiledlayout(1, 2, 'TileSpacing', 'Compact', 'Padding', 'Compact');
+
+% Left tile: Legacy USP-CODE
 nexttile
-surf(mesh.X,mesh.Y,psf_old)
+contourf(X_old, Y_old, b_old_3000_db, 20, 'LineColor', 'none')
+clim(c_lim)
+colorbar
+colormap('jet')
+title(sprintf('Legacy Code (3000 Hz) - Max: %.1f dB', max(b_old_3000_db(:))), 'FontSize', 11)
+xlabel('x [m]')
+ylabel('y [m]')
+axis equal tight
 
+% Right tile: New acbeam library
 nexttile
-surf(mesh.X,mesh.Y,psf_new)
+contourf(X_new, Y_new, b_new_3000_db, 20, 'LineColor', 'none')
+clim(c_lim)
+colorbar
+colormap('jet')
+title(sprintf('acbeam Library (3000 Hz) - Max: %.1f dB', max(b_new_3000_db(:))), 'FontSize', 11)
+xlabel('x [m]')
+ylabel('y [m]')
+axis equal tight
 
-nexttile
-surf(mesh.X,mesh.Y,ddiff)
-zlim([-1,1])
+title(t, 'Conventional Beamforming Acoustic Source Maps at 3000 Hz [dB re 20 \muPa]', 'FontSize', 14, 'FontWeight', 'bold')
 
+fprintf('[Validation] Complete. All comparisons plotted successfully.\n');
