@@ -2,8 +2,9 @@ function CSM = load(run_file, cfg, options)
 % ACBEAM.CSM.LOAD  Loads a precomputed CSM from disk.
 %
 % USAGE
-%   CSM = acbeam.csm.load(run_file, cfg)      load full CSM [M x M x Nf]
-%   CSM = acbeam.csm.load(run_file, cfg, k)   load single frequency slice [M x M]
+%   CSM = acbeam.csm.load(run_file, cfg)            load full CSM [M x M x Nf]
+%   CSM = acbeam.csm.load(run_file, cfg, k=5)       load single frequency slice [M x M]
+%   CSM = acbeam.csm.load(run_file, cfg, k=-1)      return the matfile object reference
 %
 % DESCRIPTION
 %   Resolves the CSM file path from run_file and cfg (using the same
@@ -22,26 +23,28 @@ function CSM = load(run_file, cfg, options)
 %   run_file   (1,1) string        full path to the original raw data .mat
 %                                  used to resolve the CSM file path
 %   cfg        (1,1) acbeam.config configuration object
+%
+% OPTIONS (name-value)
 %   k          (1,1) int16         frequency slice index (1-based)
 %                                    0 = load full CSM (default)
 %                                    k > 0 = load only slice k → [M x M]
-%                                   -1 = return the matfile object 
+%                                   -1 = return the matfile object reference
 %
 % OUTPUT
-%   CSM        double              [M x M x Nf] if k=0, [M x M] if k>0
+%   CSM        {double or matfile} [M x M x Nf] if k=0, [M x M] if k>0, matfile if k=-1
 %
 % EXAMPLE
 %   cfg = acbeam.config();
 %   cfg.freq.SampleRate   = 51200;
 %   cfg.freq.BlockOverlap = 0.75;
-%
+%   %
 %   % load full CSM
 %   CSM = acbeam.csm.load('data/run01.mat', cfg);
-%
+%   %
 %   % load frequency by frequency inside beamforming loop
 %   fvec = cfg.freqVector;
 %   for k = 1:numel(fvec)
-%       CSM_k = acbeam.csm.load('data/run01.mat', cfg, k);
+%       CSM_k = acbeam.csm.load('data/run01.mat', cfg, k=k);
 %       % ... beamforming at frequency fvec(k)
 %   end
 %

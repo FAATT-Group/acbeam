@@ -75,13 +75,16 @@ function [b_k, mesh, matFileObj] = map(run_file, cfg, options)
     arguments (Input)
         run_file (1,1) string
         cfg      (1,1) acbeam.config
-        options.method  (1,1) string  {mustBeMember(options.method, "CBF")} = 'CBF'
-        options.k       (1,1) int16   = int16(0)
-        options.todB    (1,1) logical = true
-        options.plot    (1,1) logical = false
-        options.plotROI (1,1) logical = true
-        options.save    (1,1) logical = false
-        options.freq_Hz (1,1) double  = 0
+        options.method      (1,1) string  {mustBeMember(options.method, "CBF")} = 'CBF'
+        options.k           (1,1) int16   = int16(0)
+        options.todB        (1,1) logical = true
+        options.plot        (1,1) logical = false
+        options.plotROI     (1,1) logical = true
+        options.plotROIOnly (1,1) logical = false
+        options.flipX       (1,1) logical = true
+        options.plotPaper   (1,1) logical = false
+        options.save        (1,1) logical = false
+        options.freq_Hz     (1,1) double  = 0
     end
 
     arguments (Output)
@@ -163,18 +166,76 @@ function plot_map_(b_dB, mesh, cfg, options, run_name, dirpath, nameFile)
     x = mesh.X(1,:);     % [1 x Nx]
     y = mesh.Y(:,1);     % [Ny x 1]
 
-    % dynamic range limits
+    % dynamic range limits (matching PlotMapsSpectrum_r2021 logic)
     MapMax = floor(max(b_dB(:)));
-    MapMin = MapMax - cfg.plot.DR;
+    if MapMax >= cfg.plot.DR
+        MapMin = MapMax - cfg.plot.DR;
+    else
+        MapMin = MapMax - floor(MapMax/1.5);
+    end
 
     levels = MapMin : 0.1 : MapMax;
+
+    % ROI limits
+    rx1 = mesh.center(1) + cfg.roi.DeltaX - cfg.roi.Rx/2;
+    rx2 = mesh.center(1) + cfg.roi.DeltaX + cfg.roi.Rx/2;
+    ry1 = mesh.center(2) + cfg.roi.DeltaY - cfg.roi.Ry/2;
+    ry2 = mesh.center(2) + cfg.roi.DeltaY + cfg.roi.Ry/2;
+
+    % ROI color: green for color mode, black for gray
+    roi_color = [0 0.7 0];
+    if cfg.plot.MapColor == 0
+        roi_color = [0 0 0];
+    end
 
     % ------------------------------------------------------------------
     % Figure and contourf
     % ------------------------------------------------------------------
     hFig = figure;
-    [~, hC] = contourf(x, y, b_dB, levels);
-    set(hC, 'LineColor', 'none');
+    hold on;
+
+    if options.plotROIOnly
+        % Crop map to ROI
+        lx = find(x >= rx1 & x <= rx2);
+        ly = find(y >= ry1 & y <= ry2);
+        x_plot = x(lx);
+        y_plot = y(ly);
+        b_plot = b_dB(ly, lx);
+
+        [~, hC] = contourf(x_plot, y_plot, b_plot, levels);
+        set(hC, 'LineColor', 'none');
+
+        if options.plotROI
+            rectangle('Position', [rx1, ry1, rx2-rx1, ry2-ry1], ...
+                      'LineStyle', '--', 'LineWidth', 1.5, ...
+                      'EdgeColor', roi_color);
+        end
+    else
+        if options.flipX
+            % Plot with flipped X-axis (-x)
+            [~, hC] = contourf(-x, y, b_dB, levels);
+            set(hC, 'LineColor', 'none');
+
+            if options.plotROI
+                % ROI boundary needs to be flipped too: [-rx2, ry1, rx2-rx1, ry2-ry1]
+                rectangle('Position', [-rx2, ry1, rx2-rx1, ry2-ry1], ...
+                          'LineStyle', '--', 'LineWidth', 1.5, ...
+                          'EdgeColor', roi_color);
+            end
+        else
+            % Plot standard X-axis (x)
+            [~, hC] = contourf(x, y, b_dB, levels);
+            set(hC, 'LineColor', 'none');
+
+            if options.plotROI
+                rectangle('Position', [rx1, ry1, rx2-rx1, ry2-ry1], ...
+                          'LineStyle', '--', 'LineWidth', 1.5, ...
+                          'EdgeColor', roi_color);
+            end
+        end
+    end
+
+    hold off;
 
     % ------------------------------------------------------------------
     % Colormap — flipped hot (color) or gray (grayscale)
@@ -191,54 +252,51 @@ function plot_map_(b_dB, mesh, cfg, options, run_name, dirpath, nameFile)
 
     % colorbar
     hcb = colorbar;
-    set(hcb, 'YTick', MapMin:3:MapMax, ...
-             'TickLabelInterpreter', 'latex', 'FontSize', 14);
-    ylabel(hcb, 'PSD [dB/Hz]', 'Interpreter', 'latex', 'FontSize', 16);
+    
+    % Colorbar ticks (matching PlotMapsSpectrum_r2021 logic)
+    if MapMax >= cfg.plot.DR
+        ticks = (MapMax - cfg.plot.DR) : 3 : MapMax;
+    else
+        ticks = (MapMax - MapMin) : 1 : MapMax;
+    end
+    set(hcb, 'YTick', ticks, 'TickLabelInterpreter', 'latex', 'FontSize', 20);
 
     % override colormap limits if configured
     if numel(cfg.plot.ColormapLimit) == 2
         clim(cfg.plot.ColormapLimit);
     end
 
-    hold on;
-
-    % ------------------------------------------------------------------
-    % ROI boundary — dashed rectangle
-    % ------------------------------------------------------------------
-    if options.plotROI
-        ref_x = mesh.center(1) + cfg.roi.DeltaX;
-        ref_y = mesh.center(2) + cfg.roi.DeltaY;
-        rx1   = ref_x - cfg.roi.Rx/2;
-        rx2   = ref_x + cfg.roi.Rx/2;
-        ry1   = ref_y - cfg.roi.Ry/2;
-        ry2   = ref_y + cfg.roi.Ry/2;
-
-        roi_color = [0 0.7 0];   % green for color mode, black for gray
-        if cfg.plot.MapColor == 0
-            roi_color = [0 0 0];
-        end
-
-        rectangle('Position', [rx1, ry1, rx2-rx1, ry2-ry1], ...
-                  'LineStyle', '--', 'LineWidth', 1.5, ...
-                  'EdgeColor', roi_color);
-    end
-
-    hold off;
-
     % ------------------------------------------------------------------
     % Axes formatting
     % ------------------------------------------------------------------
     axis equal;
-    xlim(cfg.plot.xl);
-    ylim(cfg.plot.yl);
+    
+    if options.plotROIOnly
+        xlim([rx1, rx2]);
+        ylim([ry1, ry2]);
+    else
+        if options.flipX
+            % Flip x-limits
+            xlim([-cfg.plot.xl(2), -cfg.plot.xl(1)]);
+        else
+            xlim(cfg.plot.xl);
+        end
+        ylim(cfg.plot.yl);
+    end
 
-    xlabel('x [m]',   'Interpreter', 'latex', 'FontSize', 18);
-    ylabel('y [m]',   'Interpreter', 'latex', 'FontSize', 18);
-    set(gca, 'TickLabelInterpreter', 'latex', 'FontSize', 16);
-
-    if options.freq_Hz > 0
-        title(sprintf('%.0f Hz — %s', options.freq_Hz, run_name), ...
-              'Interpreter', 'latex', 'FontSize', 16);
+    if options.plotPaper
+        set(gca, 'XTick', [], 'YTick', []);
+        set(gca, 'Visible', 'off');
+    else
+        xlabel('Streamwise Direction [m]', 'Interpreter', 'latex', 'FontSize', 20);
+        ylabel('Spanwise Direction [m]',   'Interpreter', 'latex', 'FontSize', 20);
+        ylabel(hcb, 'PSD [dB/Hz]',          'Interpreter', 'latex', 'FontSize', 20);
+        set(gca, 'TickLabelInterpreter', 'latex', 'FontSize', 20);
+        
+        if options.freq_Hz > 0
+            title(sprintf('%.0f [Hz] - %s', options.freq_Hz, run_name), ...
+                  'Interpreter', 'latex', 'FontSize', 20);
+        end
     end
 
     set(gcf, 'Renderer', 'painters');

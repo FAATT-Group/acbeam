@@ -87,9 +87,13 @@ function build(run_file, cfg)
 
     % pre-allocate and fill — avoids repeated cell2mat overhead
     Nsamples = numel(data.(names{1}).y_values.values);
+    if cfg.freq.DataFraction < 1.0
+        Nsamples = round(Nsamples * cfg.freq.DataFraction);
+    end
     pp = zeros(Nsamples, M);
     for i = 1:M
-        pp(:, i) = detrend(data.(names{i}).y_values.values,'constant');     % Remove DC
+        raw_val = data.(names{i}).y_values.values;
+        pp(:, i) = detrend(raw_val(1:Nsamples), 'constant');     % Remove DC
     end
 
     % ------------------------------------------------------------------

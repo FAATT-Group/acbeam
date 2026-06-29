@@ -1,8 +1,9 @@
-function h = monopole(array, mesh, cfg,options)
+function h = monopole(array, mesh, cfg, options)
 % ACBEAM.STEERING.MONOPOLE  Computes the steering vector for monopole sources.
 %
 % USAGE
 %   h = acbeam.steering.monopole(array, mesh, cfg)
+%   h = acbeam.steering.monopole(array, mesh, cfg, normalized=false)
 %
 % DESCRIPTION
 %   Computes the normalized steering vector h [M x Ngrid x Nf] for each

@@ -1,8 +1,8 @@
 function mustBeMatrixOrMatFile(x)
-% MUSTBEMATRIXORMATFILE  Validate output is a double matrix or a matlab.io.MatFile
+% ACBEAM.UTILS.MUSTBEMATRIXORMATFILE  Validate output is a double matrix or a matlab.io.MatFile.
 %
 % USAGE
-%   mustBeMatrixOrMatFile(x)
+%   acbeam.utils.mustBeMatrixOrMatFile(x)
 %
 % DESCRIPTION
 %   Validation function for use in arguments blocks (input or output).
