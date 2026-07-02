@@ -189,8 +189,10 @@ function h = monopole(array, mesh, cfg, options)
     % ------------------------------------------------------------------
     % Normalization factor (per grid point)
     %
-    %   norm(n) = sqrt( sum_m A(m,n) * sum_m' A(m',n) )
-    %           = sqrt( sum_m (A .* A) )   [1 x Ngrid]
+    %   norm(n) = sqrt( sum_m A(m,n) * sum_m' A(m',n) )    [1 x Ngrid]
+    %
+    % For Diagonal Removal (DR), the diagonal self-products are excluded:
+    %   norm(n) = sqrt( (sum_m A(m,n))^2 - sum_m A(m,n)^2 )
     %
     % This normalization follows Eq. (2) in Amaral et al. (2019) and
     % ensures the CBF output is independent of the array aperture.
@@ -198,7 +200,11 @@ function h = monopole(array, mesh, cfg, options)
              
     norm = acbeam.utils.to_device(ones(1,Ngrid),cfg);  % [1 x Ngrid]
     if options.normalized
-        norm = sqrt(sum(A.*A,1));
+        if isfield(cfg.proc, 'DiagonalRemove') && cfg.proc.DiagonalRemove
+            norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
+        else
+            norm = sqrt(sum(A.^2, 1));
+        end
     end
     % ------------------------------------------------------------------
     % Steering vector — broadcasting over frequency

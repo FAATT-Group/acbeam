@@ -143,7 +143,7 @@ flowchart TD
     D([fa:fa-microphone array\nMic positions M×3]) --> B
 
     subgraph PRE [Pre-computation — once per measurement campaign]
-        B[acbeam.csm.build\nCSM M×M×Nf] --> E
+        B[acbeam.csm.build\nCSM M×M×Nf]
         E[acbeam.mesh.build\nScan plane grid] --> F
         F[acbeam.steering.monopole\nSteering vectors M×Ngrid×Nf] --> G
         G[acbeam.array.psf\nPSF Ny×Nx×Nf] --> H
@@ -152,19 +152,18 @@ flowchart TD
 
     subgraph LOOP [Frequency loop k = 1…Nf]
         I[acbeam.csm.load\nCSM_k M×M] --> J
-        J{DiagonalRemove?} -->|yes| K[acbeam.csm.diag_remove]
+        J{DiagonalRemove?} -->|yes| K[acbeam.csm.diagRemove]
         J -->|no| L
         K --> L{CW?}
         L -->|yes| M[acbeam.csm.coherenceWeighting\nweight M×1]
         L -->|no| N
         M --> N[acbeam.algorithms.cbf\nb_k = h† CSM_k h]
-        N --> O[PSF normalization\nb_k / PSF_ref]
-        O --> P[Write to matfile\nbatch every N freqs]
+        N --> P[Write to matfile\nbatch every N freqs]
     end
 
     subgraph POST [Post-processing]
         Q[acbeam.results.map\nLoad map, convert to dB, plot]
-        R[acbeam.results.spectrum\nIntegrate over ROI → S f]
+        R[acbeam.results.spectrum\nIntegrate over ROI, apply PSF normalization → S f]
     end
 
     PRE --> LOOP
@@ -174,6 +173,40 @@ flowchart TD
     style LOOP fill:none,stroke:#555,stroke-dasharray:5
     style POST fill:none,stroke:#555,stroke-dasharray:5
 ```
+
+---
+
+## Steering Vector Normalization
+
+`acbeam` implements the steering vector formulations and scaling normalization described by **Amaral et al. (2019)**. The goal of this normalization is to ensure that the acoustic source power map $b_n(f)$ is independent of the number of microphones $M$ and the physical aperture of the array.
+
+For a source at grid point $n$ and microphone $m$, let $g_{m,n}(f)$ be the convective monopole transfer function (Green's function with Mach convective corrections):
+$$ g_{m,n}(f) = \frac{R_{on}}{R_{mn}} e^{-j 2\pi f (t_e - t_0)} $$
+where $A_{m,n} = |g_{m,n}(f)| = R_{on}/R_{mn}$ is the frequency-independent wave propagation amplitude.
+
+The steering vector $\mathbf{h}_n(f)$ is computed inside `+acbeam/+steering/monopole.m` using one of two normalization denominators, depending on the status of CSM Diagonal Removal (`cfg.proc.DiagonalRemove`):
+
+### 1. Without Diagonal Removal (`DiagonalRemove = 0`)
+The steering vector is normalized to unit L2-norm ($|\mathbf{h}_n|^2 = 1$). Following Equation (2) in the paper, the denominator is the square root of the sum of the squared amplitudes:
+$$ \text{norm}(n) = \sqrt{\sum_{m=1}^M A_{m,n}^2} $$
+In MATLAB:
+```matlab
+norm = sqrt(sum(A.^2, 1));
+```
+
+### 2. With Diagonal Removal (`DiagonalRemove = 1`)
+When the diagonal of the Cross-Spectral Matrix is removed to mitigate microphone self-noise, the auto-power terms on the diagonal of the CSM are zeroed. To prevent this from changing the estimated level of a point source, the denominator of the beamforming equation must exclude the self-product terms. Following Equation (3) in the paper, the normalization factor becomes:
+$$ \text{norm}(n) = \sqrt{\sum_{m \neq m'} A_{m,n} A_{m',n}} $$
+
+To compute this double summation over all off-diagonal products efficiently (reducing the complexity from $\mathcal{O}(M^2)$ to $\mathcal{O}(M)$), `acbeam` uses the following algebraic identity:
+$$ \sum_{m \neq m'} A_m A_{m'} = \left(\sum_{m=1}^M A_m\right)^2 - \sum_{m=1}^M A_m^2 $$
+In MATLAB:
+```matlab
+norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
+```
+
+This normalization is applied natively to the steering vector when generating it. This simplifies the conventional beamforming calculation inside the loop of `+acbeam/+algorithms/cbf.m` to the standard formulation:
+$$ b_n(f) = \mathbf{h}_n(f)^H \mathbf{CSM}(f) \mathbf{h}_n(f) $$
 
 ---
 
@@ -197,7 +230,7 @@ acbeam/
     ├── +csm/                       cross-spectral matrix
     │   ├── build.m                 compute CSM from raw data, save v7.3
     │   ├── load.m                  load full CSM or single frequency slice
-    │   ├── diag_remove.m           zero main diagonal
+    │   ├── diagRemove.m            zero main diagonal
     │   └── coherenceWeighting.m    per-mic coherence weights [M×1]
     │
     ├── +mesh/                      scan plane grid
@@ -221,6 +254,8 @@ acbeam/
     │
     └── +utils/                     shared utilities
         ├── to_device.m             transfer array to GPU or CPU
+        ├── filename.m              generates standard result filenames
+        ├── mustBeMatrixOrMatFile.m validation helper for matrices
         └── mustBeTextOrFunction.m  validation helper
 ```
 

@@ -61,28 +61,62 @@ Isto explica perfeitamente a diferença observada.
 
 ---
 
-## 4. Alterações Propostas no Código
+## 4. Demonstração Matemática da Soma Off-Diagonal
 
-Para manter compatibilidade e alinhar os resultados com o legado da USP, o cálculo do CBF no novo código (`+acbeam/+algorithms/cbf.m`) será adaptado para usar o denominador legado de acordo com a configuração de `DiagonalRemove`:
+A normalização para o Conventional Beamforming (CBF) com Remoção da Diagonal (Diagonal Removal) exige a divisão pela soma de todos os produtos das amplitudes das funções de transferência entre o ponto de varredura n e os microfones da antena, exceto a diagonal principal:
 
-1. Obter o vetor de steering $G$ sem normalização de L2 norm:
+$$ den = \sum_{i=1}^{M} \sum_{j \neq i}^{M} A_i A_j $$
+
+Podemos simplificar essa soma dupla da seguinte maneira. O quadrado da soma de todas as amplitudes é expandido como:
+
+$$ (\sum_{i=1}^M A_i)^2 = \sum_{i=1}^M \sum_{j=1}^M A_i A_j $$
+
+Dividindo os elementos da dupla somatória entre a diagonal principal (i = j) e fora da diagonal principal (i \neq j):
+
+$$ (\sum_{i=1}^M A_i)^2 = \sum_{i=1}^M A_i^2 + \sum_{i \neq j} A_i A_j $$
+
+Isolando o termo off-diagonal:
+
+$$ \sum_{i \neq j} A_i A_j = (\sum_{i=1}^M A_i)^2 - \sum_{i=1}^M A_i^2 $$
+
+Essa simplificação algébrica exata reduz a complexidade computacional de O(M^2) para O(M), evitando a computação de loops aninhados ou a alocação de matrizes temporárias de produtos cruzados.
+
+
+---
+
+## 5. Alterações Propostas no Código
+
+Para manter compatibilidade e organizar a arquitetura de maneira otimizada, a normalização será feita diretamente no cálculo do vetor de steering em `+acbeam/+steering/monopole.m`. Isso mantém o algoritmo de beamforming limpo e reduz as divisões redundantes dentro do loop de frequências.
+
+### Alterações em `+acbeam/+steering/monopole.m`
+
+O fator de normalização `norm` (antes restrito à norma L2) passa a computar o denominador de Diagonal Removal caso `cfg.proc.DiagonalRemove` esteja habilitado:
+
+```matlab
+    norm = acbeam.utils.to_device(ones(1,Ngrid),cfg);  % [1 x Ngrid]
+    if options.normalized
+        if isfield(cfg.proc, 'DiagonalRemove') && cfg.proc.DiagonalRemove
+            norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
+        else
+            norm = sqrt(sum(A.^2, 1));
+        end
+    end
+```
+
+### Alterações em `+acbeam/+algorithms/cbf.m`
+
+1. Chamar o vetor de steering com `normalized=true` (padrão):
    ```matlab
-   H = acbeam.steering.monopole(array, mesh, cfg, normalized=false);
+   H = acbeam.steering.monopole(array, mesh, cfg, normalized=true);
    ```
 
-2. Calcular o denominador correto antes do loop:
-   ```matlab
-   A = abs(H(:,:,1)); % Amplitude dependente de distâncias físicas, independente de frequência
-   if cfg.proc.DiagonalRemove
-       den = sum(A, 1).^2 - sum(A.^2, 1); % Soma dos termos off-diagonal: sum(A)^2 - sum(A^2)
-   else
-       den = sum(A.^2, 1); % Normalização padrão sem DR: sum(A^2)
-   end
-   den_col = den.'; % [Ngrid x 1]
-   ```
-
-3. Aplicar a normalização ao final de cada iteração da frequência:
-   ```matlab
-   b_k = sum(conj(H_k) .* CH, 1).';
-   b_k = b_k ./ den_col;
-   ```
+2. Remover as linhas de cálculo e divisão do denominador `den` e `den_col` de dentro do loop principal em CPU e GPU:
+   * **CPU**:
+     ```matlab
+     b_k = sum(conj(H_k) .* CH, 1).';
+     ```
+   * **GPU**:
+     ```matlab
+     b_k = sum(conj(H_k).*CH,1);
+     b_k = reshape(b_k, Ny, Nx, []);
+     ```
