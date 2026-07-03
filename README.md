@@ -4,17 +4,6 @@ A reusable MATLAB library for conventional frequency-domain acoustic beamforming
 
 ---
 
-## Authors
-
-| Name | ORCID |
-|------|-------|
-|      |       |
-|      |       |
-
-> This library is an adaptation and modernization of the beamforming codebase developed at **USP São Carlos — Silent Aircraft Project**. The original implementation (`MainCode_r2021`, `CSMFast_r2021`, `BeamwidthCalculus_r2021`, etc.) was the starting point for the architecture and signal processing methods implemented here.
-
----
-
 ## Table of Contents
 
 - [Overview](#overview)
@@ -351,6 +340,21 @@ Requires the MATLAB **Parallel Computing Toolbox** and a CUDA-capable GPU.
 The heaviest operations (`cpsd` in CSM build, steering vector computation, PSF, CBF inner loop) all transfer data to GPU before computation and gather results back to CPU before saving. If the GPU is unavailable at runtime, a warning is issued and execution continues on CPU (`fallback_cpu = true`).
 
 **Memory note:** the steering vector `H [M × Ngrid × Nf]` is kept on CPU and loaded slice-by-slice inside the beamforming loop to avoid saturating GPU VRAM. The GPU loop in `cbf.m` processes frequencies in batches via `pagemtimes` for maximum throughput.
+
+---
+
+## Authors
+
+| Name | ORCID | Role |
+|------|-------|------|
+| Widmark Kauê Silva Cardoso | [0009-0002-3016-7023](https://orcid.org/0009-0002-3016-7023) | Developer |
+| Filipe Ramos do Amaral | [0000-0003-1158-3216](https://orcid.org/0000-0003-1158-3216) | Supervisor |
+
+---
+
+## Acknowledgments
+
+> This library is an adaptation and modernization of the beamforming codebase developed at **USP São Carlos — Silent Aircraft Project**. The original implementation (`MainCode_r2021`, `CSMFast_r2021`, `BeamwidthCalculus_r2021`, etc.) was the starting point for the architecture and signal processing methods implemented here.
 
 ---
 
