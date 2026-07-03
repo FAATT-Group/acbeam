@@ -192,6 +192,7 @@ The steering vector $\mathbf{h}_n(f)$ is computed inside `+acbeam/+steering/mono
 The steering vector is normalized to unit L2-norm $\left(|\mathbf{h}_n|^2 = 1\right)$. Following Equation (2) in the paper, the denominator is the square root of the sum of the squared amplitudes:
 
 $$ \text{norm}(n) = \sqrt{\sum_{m=1}^M A_{m,n}^2} $$
+
 In MATLAB:
 ```matlab
 norm = sqrt(sum(A.^2, 1));
@@ -199,16 +200,20 @@ norm = sqrt(sum(A.^2, 1));
 
 ### 2. With Diagonal Removal (`DiagonalRemove = 1`)
 When the diagonal of the Cross-Spectral Matrix is removed to mitigate microphone self-noise, the auto-power terms on the diagonal of the CSM are zeroed. To prevent this from changing the estimated level of a point source, the denominator of the beamforming equation must exclude the self-product terms. Following Equation (3) in the paper, the normalization factor becomes:
-$$ \text{norm}(n) = \sqrt{\sum_{m \neq m'} A_{m,n} A_{m',n}} $$
+
+$$ \text{norm}(n) = \sqrt{\sum_{m \neq m'} A_{m,n} A_{m',n}}$$
 
 To compute this double summation over all off-diagonal products efficiently (reducing the complexity from $\mathcal{O}(M^2)$ to $\mathcal{O}(M)$), `acbeam` uses the following algebraic identity:
+
 $$ \sum_{m \neq m'} A_m A_{m'} = \left(\sum_{m=1}^M A_m\right)^2 - \sum_{m=1}^M A_m^2 $$
+
 In MATLAB:
 ```matlab
 norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
 ```
 
 This normalization is applied natively to the steering vector when generating it. This simplifies the conventional beamforming calculation inside the loop of `+acbeam/+algorithms/cbf.m` to the standard formulation:
+
 $$ b_n(f) = \mathbf{h}_n(f)^H \mathbf{CSM}(f) \mathbf{h}_n(f) $$
 
 ---
