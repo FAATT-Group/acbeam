@@ -201,7 +201,7 @@ norm = sqrt(sum(A.^2, 1));
 ### 2. With Diagonal Removal (`DiagonalRemove = 1`)
 When the diagonal of the Cross-Spectral Matrix is removed to mitigate microphone self-noise, the auto-power terms on the diagonal of the CSM are zeroed. To prevent this from changing the estimated level of a point source, the denominator of the beamforming equation must exclude the self-product terms. Following Equation (3) in the paper, the normalization factor becomes:
 
-$$ \text{norm}(n) = \sqrt{\sum_{m \neq m'} A_{m,n} A_{m',n}}$$
+$$ \text{norm}(n) = \sqrt{\sum_{m \neq m'} A_{m,n} A_{m^\prime,n}}$$
 
 To compute this double summation over all off-diagonal products efficiently (reducing the complexity from $\mathcal{O}(M^2)$ to $\mathcal{O}(M)$), `acbeam` uses the following algebraic identity:
 
