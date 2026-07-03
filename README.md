@@ -181,7 +181,9 @@ flowchart TD
 `acbeam` implements the steering vector formulations and scaling normalization described by **Amaral et al. (2019)**. The goal of this normalization is to ensure that the acoustic source power map $b_n(f)$ is independent of the number of microphones $M$ and the physical aperture of the array.
 
 For a source at grid point $n$ and microphone $m$, let $g_{m,n}(f)$ be the convective monopole transfer function (Green's function with Mach convective corrections):
+
 $$ g_{m,n}(f) = \frac{R_{on}}{R_{mn}} e^{-j 2\pi f (t_e - t_0)} $$
+
 where $A_{m,n} = |g_{m,n}(f)| = R_{on}/R_{mn}$ is the frequency-independent wave propagation amplitude.
 
 The steering vector $\mathbf{h}_n(f)$ is computed inside `+acbeam/+steering/monopole.m` using one of two normalization denominators, depending on the status of CSM Diagonal Removal (`cfg.proc.DiagonalRemove`):
