@@ -189,7 +189,8 @@ where $A_{m,n} = |g_{m,n}(f)| = R_{on}/R_{mn}$ is the frequency-independent wave
 The steering vector $\mathbf{h}_n(f)$ is computed inside `+acbeam/+steering/monopole.m` using one of two normalization denominators, depending on the status of CSM Diagonal Removal (`cfg.proc.DiagonalRemove`):
 
 ### 1. Without Diagonal Removal (`DiagonalRemove = 0`)
-The steering vector is normalized to unit L2-norm ($|\mathbf{h}_n|^2 = 1$). Following Equation (2) in the paper, the denominator is the square root of the sum of the squared amplitudes:
+The steering vector is normalized to unit L2-norm $\left(|\mathbf{h}_n|^2 = 1\right)$. Following Equation (2) in the paper, the denominator is the square root of the sum of the squared amplitudes:
+
 $$ \text{norm}(n) = \sqrt{\sum_{m=1}^M A_{m,n}^2} $$
 In MATLAB:
 ```matlab
