@@ -41,14 +41,14 @@ Clone or download the repository to a fixed location on your machine:
 git clone https://github.com/your-org/acbeam.git C:/libs/acbeam
 ```
 
-Then run `startup.m` **once** in MATLAB to register the library path:
+Then run `install.m` **once** in MATLAB to register the library path:
 
 ```matlab
 cd C:/libs/acbeam
-startup
+install
 ```
 
-After that, MATLAB remembers the path across sessions. No need to run `startup` again unless you reinstall MATLAB.
+After that, MATLAB remembers the path across sessions. No need to run `install` again unless you reinstall MATLAB.
 
 **To update the library:**
 
@@ -212,7 +212,7 @@ $$ b_n(f) = \mathbf{h}_n(f)^H \mathbf{CSM}(f) \mathbf{h}_n(f) $$
 ```
 acbeam/
 │
-├── startup.m                       run once after cloning
+├── install.m                       run once after cloning
 │
 └── +acbeam/
     │
@@ -354,7 +354,13 @@ The heaviest operations (`cpsd` in CSM build, steering vector computation, PSF, 
 
 ## Acknowledgments
 
-> This library is an adaptation and modernization of the beamforming codebase developed at **USP São Carlos — Silent Aircraft Project**. The original implementation (`MainCode_r2021`, `CSMFast_r2021`, `BeamwidthCalculus_r2021`, etc.) was the starting point for the architecture and signal processing methods implemented here.
+> *"If I have seen further, it is by standing on the shoulders of giants."* — Sir Isaac Newton
+
+This library builds upon, adapts, and modernizes the acoustic beamforming codebase originally developed at the **University of São Paulo (USP São Carlos) — Silent Aircraft Project**. 
+
+The foundational implementation by **C. C. Pagani Jr.** and **M. A. F. Medeiros** (`MainCode_r2021`, `CSMFast_r2021`, `BeamwidthCalculus_r2021`, etc.) served as the cornerstone and inspiration for the modular architecture, convective flow corrections, and signal processing pipeline implemented in this package.
+
+We also acknowledge the support and funding provided by the **São Paulo Research Foundation (FAPESP)**.
 
 ---
 
@@ -376,4 +382,4 @@ The heaviest operations (`cpsd` in CSM build, steering vector computation, PSF, 
 
 ## License
 
-<!-- Add license here -->
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.

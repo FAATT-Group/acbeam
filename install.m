@@ -1,4 +1,4 @@
-%% ACBEAM — Library Startup Script
+%% ACBEAM — Library Installation Script
 %
 % Run this script ONCE after cloning the repository to register the
 % library on the MATLAB path. After running, MATLAB remembers the path
@@ -6,7 +6,7 @@
 %
 % USAGE
 %   >> cd C:\libs\acbeam
-%   >> startup
+%   >> install
 %
 % After installation, the library is available from any working directory:
 %   >> cfg = acbeam.config();
@@ -38,7 +38,7 @@ if status == 0
     fprintf('  Path saved successfully.\n');
 else
     fprintf('  Warning: could not save path (savepath returned %d).\n', status);
-    fprintf('  You may need to run startup again next session.\n');
+    fprintf('  You may need to run install again next session.\n');
 end
 
 fprintf('  Root : %s\n', root);
