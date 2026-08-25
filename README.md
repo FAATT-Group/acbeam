@@ -249,7 +249,9 @@ acbeam/
     │   ├── map.m                   load map, convert to dB, plot
     │   └── spectrum.m              integrate over ROI → spectrum
     │
-    └── +utils/                     shared utilities
+    └── +utils/                     shared utilities and preprocessing
+        ├── calibrate.m             compute microphone calibration factors
+        ├── readuff.m               read Universal File Format (.unv/uff)
         ├── to_device.m             transfer array to GPU or CPU
         ├── filename.m              generates standard result filenames
         ├── mustBeMatrixOrMatFile.m validation helper for matrices
