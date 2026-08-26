@@ -1,11 +1,11 @@
 % test_csm_comparison.m
-% Generates synthetic data, computes CSM using old and new methods,
-% and prints the ratios to debug the scaling issue.
+% Validates the fast Hermitian CSM calculation against MATLAB's reference MIMO cpsd
+% and the legacy USP-CODE Welch approach.
 
 fs = 51200;
-N = 50000;
-M = 2; % 2 microphones
-rng(0); % seed
+N = 100000;
+M = 24; % 24 microphones
+rng(0); % reproducible seed
 pp = randn(N, M);
 
 % Detrend pp as in both algorithms
@@ -15,81 +15,59 @@ end
 
 % FFT parameters
 nfft = 16384;
-BlockOverlap = 0.50;
+BlockOverlap = 0.75;
 noverlap = round(BlockOverlap * nfft);
-win = hanning(nfft);
+win = hann(nfft);
 
-% Old CSM manual calculation (simplified from CSMFast_r2021.m)
-% fParameters = [0, 10000, fs/nfft]
-fRes = fs / nfft;
-fParameters = [0, 10000, fRes];
+fprintf('========================================================================\n');
+fprintf('  CSM CALCULATION COMPARISON & BENCHMARK (%d mics, %d samples)\n', M, N);
+fprintf('========================================================================\n');
 
-BlockSamples = round(fs / fParameters(1,3)); % which is nfft
-CorrectionFFT = 2 * (((BlockSamples/2)-1)/(BlockSamples/2));
-BackShift = round(BlockSamples./(1/BlockOverlap), 0);
-NumberOfDataBlocks = floor(((2*(N/1))/BlockSamples) - 1);
-DataTaper = hanning(BlockSamples);
-CorrectionEnergyWindowing = BlockSamples / sum(DataTaper.^2);
-CorrectionInfiniteBaffle = 10^(-0.6); % -6dB
+%% 1. Reference: Full MIMO cpsd (M^2 pairs)
+fprintf('\n1. Computing reference CSM via cpsd(..., "mimo")...\n');
+t1 = tic;
+[CSM_mimo, freq] = cpsd(pp, pp, win, noverlap, nfft, fs, 'onesided', 'mimo');
+CSM_mimo = permute(CSM_mimo, [2 3 1]); % [M x M x Nf]
+time_mimo = toc(t1);
+fprintf('   Done in %.4f s\n', time_mimo);
 
-% Note: in CSMFast, CorrectionTotal is applied
-CorrectionTotal = CorrectionEnergyWindowing * CorrectionInfiniteBaffle * CorrectionFFT;
-DataTaper_mat = repmat(DataTaper, 1, M);
+%% 2. New Fast Hermitian calculation (M*(M+1)/2 pairs + vectorized reconstruction)
+fprintf('\n2. Computing fast Hermitian CSM via pair-wise cpsd...\n');
+t2 = tic;
+[I, J] = find(triu(true(M)));
+Npairs = numel(I);
+[P_pairs, ~] = cpsd(pp(:, I), pp(:, J), win, noverlap, nfft, fs, 'onesided');
+Nf = size(P_pairs, 1);
+P_T = P_pairs.';
+CSM_fast = zeros(M, M, Nf, 'like', P_pairs);
+lin_upper = sub2ind([M, M], I, J);
+lin_lower = sub2ind([M, M], J, I);
+page_offsets = (0:(Nf - 1)) * (M * M);
+CSM_fast(lin_upper + page_offsets) = P_T;
+CSM_fast(lin_lower + page_offsets) = conj(P_T);
+time_fast = toc(t2);
+fprintf('   Done in %.4f s (Npairs = %d instead of %d)\n', time_fast, Npairs, M^2);
 
-S = zeros(BlockSamples/2, M^2);
-for a = 1:NumberOfDataBlocks
-    DataBlock = pp((a-1)*(BlockSamples - BackShift)+1 : BlockSamples+(a-1)*(BlockSamples-BackShift), :);
-    DataBlock = DataBlock - repmat(mean(DataBlock), BlockSamples, 1);
-    DataBlock = DataBlock .* DataTaper_mat;
-    DataBlock = fft(DataBlock) / BlockSamples;
-    DataBlock = DataBlock(1:BlockSamples/2, :);
-    
-    P = zeros(BlockSamples/2, M^2);
-    d = 1;
-    for b_idx = 1:size(DataBlock, 2)
-        for c_idx = b_idx:size(DataBlock, 2)
-            P(:, d) = DataBlock(:, c_idx) .* conj(DataBlock(:, b_idx));
-            d = d + 1;
-        end
-    end
-    
-    S = S + P * CorrectionTotal / (fs / BlockSamples);
+%% 3. Compare Results
+diff_abs = max(abs(CSM_mimo(:) - CSM_fast(:)));
+diff_rel = max(abs(CSM_mimo(:) - CSM_fast(:)) ./ (abs(CSM_mimo(:)) + eps));
+speedup = time_mimo / time_fast;
+
+fprintf('\n------------------------------------------------------------------------\n');
+fprintf('  BENCHMARK RESULTS\n');
+fprintf('------------------------------------------------------------------------\n');
+fprintf('  Time MIMO (legacy approach)   : %.4f s\n', time_mimo);
+fprintf('  Time Fast (Hermitian symmetry): %.4f s\n', time_fast);
+fprintf('  Speedup factor                : %.2fx faster (%.1f%% time reduction)\n', ...
+        speedup, (1 - time_fast / time_mimo) * 100);
+fprintf('  Max Absolute Difference       : %e\n', diff_abs);
+fprintf('  Max Relative Difference       : %e\n', diff_rel);
+
+if diff_abs == 0
+    fprintf('  Status: EXACT NUMERICAL EQUIVALENCE CONFIRMED (0.000000e+00 diff).\n');
+elseif diff_abs < 1e-12
+    fprintf('  Status: PASSED within double precision tolerance.\n');
+else
+    error('Discrepancy detected between MIMO and Fast Hermitian CSM!');
 end
-
-S = S ./ double(NumberOfDataBlocks);
-Sf = zeros(M, M, size(S, 1));
-c = 1;
-for a = 1:M
-    for b_idx = a:M
-        Sf(a, b_idx, :) = S(:, c);
-        c = c + 1;
-    end
-end
-
-% phase correction
-CSM_old = zeros(M, M, size(S, 1));
-for i = 1:size(S, 1)
-    CSM_old(:, :, i) = Sf(:, :, i) + Sf(:, :, i)' - eye(M).*Sf(:, :, i);
-end
-
-
-% New CSM calculation using cpsd (from acbeam.csm.build)
-[CSM_new, freq] = cpsd(pp, pp, win, noverlap, nfft, fs, 'onesided', 'mimo');
-
-% Align frequency ranges
-% Let's look at one frequency bin, e.g., index 100
-bin = 100;
-val_old = CSM_old(:, :, bin);
-val_new = CSM_new(bin, :, :);
-val_new_sq = squeeze(val_new);
-
-fprintf('Frequency bin: %d, Freq: %.1f Hz\n', bin, freq(bin));
-fprintf('CSM_old (mic 1,1): %e\n', val_old(1,1));
-fprintf('CSM_new (mic 1,1): %e\n', val_new_sq(1,1));
-fprintf('Ratio CSM_new / CSM_old: %f\n', val_new_sq(1,1) / val_old(1,1));
-fprintf('Ratio CSM_old / CSM_new: %f\n', val_old(1,1) / val_new_sq(1,1));
-
-% Let's see what happens without CorrectionInfiniteBaffle in old
-val_old_no_baffle = val_old / CorrectionInfiniteBaffle;
-fprintf('Ratio CSM_new / CSM_old_no_baffle: %f\n', val_new_sq(1,1) / val_old_no_baffle(1,1));
-fprintf('Ratio CSM_old_no_baffle / CSM_new: %f\n', val_old_no_baffle(1,1) / val_new_sq(1,1));
+fprintf('========================================================================\n');

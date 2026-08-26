@@ -46,12 +46,12 @@ function weight = coherenceWeighting(CSM_k)
 %       H_k = H_k .* weight;   where weight is broadcast over grid points
 %
 % EXAMPLE
-%   CSM_k  = acbeam.csm.load(run_file, cfg, k);         % [M x M]
+%   CSM_k  = acbeam.csm.load(run_file, cfg, k=k);       % [M x M]
 %   w_k    = acbeam.csm.coherenceWeighting(CSM_k);       % [M x 1]
 %   H_k    = H(:,:,k) .* w_k;                            % weighted steering
 %
 % SEE ALSO
-%   acbeam.algorithms.cbf, acbeam.csm.diag_remove
+%   acbeam.algorithms.cbf, acbeam.csm.diagRemove
 %
 % REFERENCES
 %   Amaral, F.R., Pagani Jr., C.C., Medeiros, M.A.F. (2019). Improvements
@@ -80,22 +80,36 @@ function weight = coherenceWeighting(CSM_k)
     % diag_k: [M x 1 x Nf] — auto-powers for each mic and frequency
     % outer product diag_k * diag_k': [M x M x Nf] — denominator
     % ------------------------------------------------------------------
-    diag_k        = reshape(real(CSM_k(1:M+1:M*M,:)), M, 1, Nf);  % [M x 1 x Nf] auto-powers
-    denominator   = diag_k .* permute(diag_k, [2 1 3]);             % [M x M x Nf]
-    micCoherence  = abs(CSM_k) .^ 2 ./ denominator;                 % [M x M x Nf]
+    if Nf == 1
+        diag_k = reshape(real(diag(CSM_k)), M, 1, 1);
+    else
+        lin_diag = (1:(M + 1):(M * M))';
+        page_offsets = (0:(Nf - 1)) * (M * M);
+        diag_k = reshape(real(CSM_k(lin_diag + page_offsets)), M, 1, Nf);
+    end
+
+    denominator  = diag_k .* permute(diag_k, [2 1 3]);              % [M x M x Nf]
+    micCoherence = abs(CSM_k) .^ 2 ./ (denominator + eps('like', CSM_k)); % [M x M x Nf]
 
     % ------------------------------------------------------------------
     % Remove diagonal (gamma²_ii = 1 by definition — excluded from mean)
     % ------------------------------------------------------------------
-    micCoherence = acbeam.csm.diag_remove(micCoherence);
+    micCoherence = acbeam.csm.diagRemove(micCoherence);
 
     % ------------------------------------------------------------------
     % Mean coherence per microphone over all other M-1 microphones
     %
     %   w_i = (1/(M-1)) * sum_{j≠i} gamma²_ij
     %
-    % sum over dim 2 (columns) → [M x 1 x Nf]
+    % sum over dim 2 (columns) → [M x 1 x Nf] (or [M x 1] if Nf=1)
     % ------------------------------------------------------------------
-    weight = sum(micCoherence, 2) / (M - 1);    % [M x 1 x Nf]
+    if M > 1
+        weight = sum(micCoherence, 2) / (M - 1);
+    else
+        weight = ones(1, 1, Nf, 'like', CSM_k);
+    end
 
+    if Nf == 1
+        weight = reshape(weight, M, 1);
+    end
 end

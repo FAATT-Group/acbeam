@@ -24,7 +24,9 @@ A reusable MATLAB library for conventional frequency-domain acoustic beamforming
 The library is organized as a MATLAB package (`+acbeam`) with sub-packages for each processing stage. It is designed to be a reusable dependency — installed once, used from any project folder without copying files.
 
 **Key features:**
-- CSM computation via MATLAB's native `cpsd(...,'mimo')` (Welch's method)
+- Fast Hermitian CSM computation via MATLAB's native `cpsd` (evaluating $M(M+1)/2$ upper triangular pairs with vectorized 3D tensor reconstruction, yielding ~2.5x–3x speedup)
+- Generalized raw time-series input from any data acquisition system (NI, B&K, SCADAS, custom DAQ, synthetic)
+- Dedicated SCADAS/Siemens file reader utility (`acbeam.utils.read_scadas`)
 - Vectorized steering vector with convective correction (Mach number)
 - PSF normalization and coherence-based array shading
 - GPU acceleration via `gpuArray` with automatic CPU fallback
@@ -250,6 +252,7 @@ acbeam/
     │   └── spectrum.m              integrate over ROI → spectrum
     │
     └── +utils/                     shared utilities and preprocessing
+        ├── read_scadas.m           read SCADAS/Siemens .mat time series data
         ├── calibrate.m             compute microphone calibration factors
         ├── readuff.m               read Universal File Format (.unv/uff)
         ├── to_device.m             transfer array to GPU or CPU

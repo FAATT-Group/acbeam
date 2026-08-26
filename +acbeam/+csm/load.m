@@ -52,7 +52,7 @@ function CSM = load(run_file, cfg, options)
 %   acbeam.csm.build, acbeam.csm.diag_remove, acbeam.csm.coherence_weighting
 
     arguments (Input)
-        run_file (1,1) string  {mustBeFile}
+        run_file (1,1) string
         cfg      (1,1) acbeam.config
         options.k        (1,1) int16   = int16(0)    % default: load full CSM
     end

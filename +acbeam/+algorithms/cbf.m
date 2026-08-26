@@ -70,7 +70,7 @@ function cbf(run_file, array, mesh, cfg, options)
 %   sources distributed along a line. Applied Acoustics, 156, 336-350.
 
     arguments (Input)
-        run_file (1,1) string {mustBeFile}
+        run_file (1,1) string
         array    (:,3) double
         mesh     struct
         cfg      (1,1) acbeam.config
