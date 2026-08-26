@@ -18,7 +18,7 @@ cfg.compute.use_gpu = true; % Use GPU if available
 acbeam.config.print(cfg);
 
 %% 2. Option A: Ingest SCADAS data with acbeam.utils.read_scadas & Build with raw matrix
-file = fullfile('E:\Widmark\acbeam-test\9ms_1.mat');
+file = fullfile('E:\Widmark\acbeam-test\ITA-CODE\9ms_1.mat');
 
 if isfile(file)
     % Read SCADAS file into raw time series matrix [Nsamples x M]
