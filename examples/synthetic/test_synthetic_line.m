@@ -1,4 +1,4 @@
-﻿%% Test Script: Synthetic Line Source Formulation & Beamforming
+%% Test Script: Synthetic Line Source Formulation & Beamforming
 % This script tests the implementation of acbeam.synthetic.line
 % and verifies that the synthetic CSM can be seamlessly processed by CBF.
 
@@ -43,9 +43,11 @@ acbeam.config.validate(cfg);
 acbeam.config.print(cfg);
 
 %% 2. Load Array Coordinates
-array_file = fullfile('examples', 'validation', 'array24mics.txt');
+this_dir = fileparts(mfilename('fullpath'));
+if isempty(this_dir), this_dir = pwd; end
+array_file = fullfile(this_dir, 'array24mics.txt');
 if ~isfile(array_file)
-    array_file = fullfile(pwd, 'array24mics.txt');
+    array_file = fullfile(this_dir, '..', 'validation', 'array24mics.txt');
 end
 opt = detectImportOptions(array_file);
 arrayData = readmatrix(array_file, opt);
@@ -89,7 +91,7 @@ set(gca, 'YDir', 'reverse');
 title(sprintf('Synthetic CSM Slice @ %.1f Hz', fvec(test_k)));
 
 %% 6. Save Synthetic CSM and Run Conventional Beamforming (CBF)
-synthetic_case = fullfile(pwd, 'synthetic_line_test.mat');
+synthetic_case = fullfile(tempdir, 'synthetic_line_test.mat');
 acbeam.synthetic.save(synthetic_case, CSM, cfg);
 
 % Generate Scan Mesh

@@ -1,30 +1,30 @@
 %% Example: Conventional Beamforming (CBF)
-% Demonstrates Conventional Beamforming calculation with both:
-% 1. Direct time-series matrix input (data=raw_data or positional)
-% 2. Automated SCADAS file reading
+% Demonstrates Conventional Beamforming calculation with:
+% 1. Standalone synthetic acoustic source line generation (acbeam.synthetic.line)
+% 2. Automated loading and beamforming processing (acbeam.algorithms.cbf)
+% 3. Acoustic map generation and visualization (acbeam.results.map)
+%
+% If an external SCADAS/time-series run_file exists, it will use that instead.
 
 clc
 clear all
 close all
 
-%% 1. Path & Data Ingestion
-run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
-
-%% 2. Create Config Object
+%% 1. Configuration Setup
 cfg = acbeam.config();
 cfg.compute.use_gpu = true;
 
-% Flow and Tunnel
+% Physics & Flow
 cfg.physics.U    = 10;
 cfg.physics.Mach = cfg.physics.U / cfg.physics.c;
 
 % Frequency parameters
-cfg.freq.fRange       = [0 10000];
+cfg.freq.fRange       = [500 10000];
 cfg.freq.BlockOverlap = 0.75;
 cfg.freq.nfft         = 16384;
-cfg.freq.DataFraction = 0.51;
+cfg.freq.SampleRate   = 51200;
 
-% Mesh
+% Scanning Mesh
 cfg.mesh.Lx = 1.0;
 cfg.mesh.Ly = 1.1;
 cfg.mesh.Cx = 0.0;
@@ -34,51 +34,90 @@ cfg.mesh.gridy = 0.04;
 cfg.mesh.forceIncludeCenter = true;
 cfg.mesh.z = 0.645;
 
-% ROI
+% Region of Interest (ROI)
 cfg.roi.Rx     = 0.3;
 cfg.roi.Ry     = 0.8;
-cfg.roi.DeltaX = 0.025;
+cfg.roi.DeltaX = 0.0;
 cfg.roi.DeltaY = 0.0;
 
 % Processing flags
-cfg.proc.CSMCalculus    = 1; % 1 = compute CSM, 0 = load precomputed
 cfg.proc.CW             = 0;
 cfg.proc.HardWall       = 1;
-cfg.proc.DiagonalRemove = 1;
+cfg.proc.DiagonalRemove = 0;
+cfg.proc.PSFNorm        = 1;
 
 acbeam.config.validate(cfg);
 acbeam.config.print(cfg);
 
-%% 3. Generate Scan Mesh
+%% 2. Generate Scan Mesh
 mesh = acbeam.mesh.build(cfg);
 
-%% 4. Load Array Coordinates
-array_file = fullfile(fileparts(mfilename('fullpath')), 'array24mics.txt');
+%% 3. Load Microphone Array Coordinates
+this_dir = fileparts(mfilename('fullpath'));
+if isempty(this_dir), this_dir = pwd; end
+array_file = fullfile(this_dir, 'array24mics.txt');
+if ~isfile(array_file)
+    array_file = fullfile(this_dir, '..', 'validation', 'array24mics.txt');
+end
 opt = detectImportOptions(array_file);
 arrayData = readmatrix(array_file, opt);
+M = size(arrayData, 1);
 
-%% 5. Run Conventional Beamforming (CBF)
+%% 4. Data Ingestion or Synthetic Source Generation
+% Optional path to an external SCADAS or raw time-series run file:
+run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
+
 if isfile(run_file)
+    fprintf('Found external measurement file: %s\n', run_file);
+    cfg.proc.CSMCalculus = 1;
+    active_case = run_file;
+    
     % Option A: Read time series with read_scadas and pass data directly
     [raw_data, fs] = acbeam.utils.read_scadas(run_file);
     fprintf('Running CBF with direct data matrix [ %d samples x %d channels ]...\n', ...
             size(raw_data, 1), size(raw_data, 2));
     tic;
-    acbeam.algorithms.cbf(run_file, arrayData, mesh, cfg, data=raw_data, saveBatch=2^8);
+    acbeam.algorithms.cbf(active_case, arrayData, mesh, cfg, data=raw_data, saveBatch=2^8);
     toc;
-
-    % Option B: Alternatively, pass run_file and let CBF auto-read SCADAS data:
-    % acbeam.algorithms.cbf(run_file, arrayData, mesh, cfg, saveBatch=2^8);
 else
-    fprintf('Run file not found. Generating synthetic signal for demonstration...\n');
-    raw_data = randn(round(cfg.freq.SampleRate * 2), 24);
-    demo_file = fullfile(pwd, 'synthetic_cbf_run.mat');
-    acbeam.algorithms.cbf(demo_file, arrayData, mesh, cfg, data=raw_data, saveBatch=2^8);
+    fprintf('External run file not found. Generating synthetic line source...\n');
+    
+    % Define synthetic line source (e.g., slat or trailing-edge spanwise line)
+    start_pt = [0.0, -0.4, 0.645];
+    end_pt   = [0.0,  0.4, 0.645];
+    num_pts  = 1000;
+    
+    tic;
+    [CSM, refSpec, fvec] = acbeam.synthetic.line(arrayData, cfg, ...
+        startPoint=start_pt, ...
+        endPoint=end_pt, ...
+        numSources=num_pts, ...
+        coherence="incoherent", ...
+        amplitude=1.0);
+    toc;
+    
+    % Save synthetic CSM to standard structure in temp directory
+    active_case = fullfile(tempdir, 'synthetic_cbf_demo.mat');
+    acbeam.synthetic.save(active_case, CSM, cfg);
+    
+    % Load precomputed CSM for beamforming
+    cfg.proc.CSMCalculus = 0;
+    
+    fprintf('Running CBF on synthetic CSM...\n');
+    tic;
+    acbeam.algorithms.cbf(active_case, arrayData, mesh, cfg, saveBatch=2^8);
+    toc;
 end
 
-%% 6. Plot Resulting Acoustic Source Map
+%% 5. Plot Resulting Acoustic Source Map
 fprintf('Plotting acoustic source map at 3000 Hz...\n');
 fvec = cfg.freqVector;
 [~, k_3000] = min(abs(fvec - 3000));
-figure('Color', 'w');
-acbeam.results.map(run_file, cfg, k=int16(k_3000), plot=true, freq_Hz=3000);
+figure('Name', 'CBF Acoustic Source Map', 'Color', 'w');
+acbeam.results.map(active_case, cfg, k=int16(k_3000), plot=true, freq_Hz=3000);
+
+if ~isfile(run_file)
+    hold on;
+    plot([start_pt(1), end_pt(1)], [start_pt(2), end_pt(2)], 'r--', 'LineWidth', 2.5);
+    legend('Acoustic Map', 'Synthetic Source Line', 'Location', 'northeast');
+end

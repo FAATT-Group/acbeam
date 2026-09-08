@@ -1,4 +1,4 @@
-﻿function save_path = save(target_path, CSM, cfg)
+function save_path = save(target_path, CSM, cfg)
 % ACBEAM.SYNTHETIC.SAVE Save synthetic CSM to standard acbeam file format
 %
 %   save_path = acbeam.synthetic.save(target_path, CSM, cfg)
@@ -15,17 +15,20 @@
 arguments
     target_path (1, :) char
     CSM (:, :, :) double
-    cfg (1, 1) struct
+    cfg (1, 1)
 end
 
-[dirpath, fname] = acbeam.utils.filename(target_path, cfg, "csm");
-csm_folder = fullfile(dirpath, fname);
+[filepath, name, ~] = fileparts(target_path);
+if filepath == ""
+    filepath = pwd;
+end
+csm_folder = fullfile(filepath, name);
 if ~isfolder(csm_folder)
     mkdir(csm_folder);
 end
 
-csm_file_name = sprintf('CSM_%.0fHz_Overlap_%.2f_%s.mat', ...
-    cfg.freq.SampleRate, cfg.freq.BlockOverlap, fname);
+csm_file_name = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
+    cfg.freq.SampleRate, cfg.freq.BlockOverlap, name);
 save_path = fullfile(csm_folder, csm_file_name);
 
 fprintf('[acbeam.synthetic.save] Saving synthetic CSM to: %s\n', save_path);

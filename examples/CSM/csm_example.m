@@ -35,7 +35,7 @@ else
     fprintf('\nTest file not found. Generating synthetic signal for demonstration...\n');
     fs = cfg.freq.SampleRate;
     raw_data = randn(round(fs * 2), 24); % 24 mics, 2 seconds
-    file = fullfile(pwd, 'synthetic_run.mat');
+    file = fullfile(tempdir, 'synthetic_run.mat');
     acbeam.csm.build(file, raw_data, cfg);
 end
 

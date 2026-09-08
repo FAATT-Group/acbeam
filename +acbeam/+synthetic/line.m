@@ -1,4 +1,4 @@
-﻿function [CSM, refSpec, fvec] = line(array, cfg, options)
+function [CSM, refSpec, fvec] = line(array, cfg, options)
 % ACBEAM.SYNTHETIC.LINE Generate Cross-Spectral Matrix (CSM) for a line source
 %
 %   [CSM, refSpec, fvec] = acbeam.synthetic.line(array, cfg, options)
@@ -30,29 +30,63 @@
 
 arguments
     array (:, 3) double
-    cfg (1, 1) struct
+    cfg (1, 1)
     options.startPoint (1, 3) double = [0.34, -0.65, 0.85]
     options.endPoint (1, 3) double = [0.34, 0.65, 0.85]
     options.numSources (1, 1) {mustBePositive, mustBeInteger} = 10000
     options.coherence (1, 1) string {mustBeMember(options.coherence, ["incoherent", "coherent"])} = "incoherent"
     options.amplitude (1, :) double = 1.0
+    options.freqVector (1, :) double = []
+    options.use_gpu = []
+    options.gather (1, 1) logical = true
+end
+
+% Determine GPU usage
+if isempty(options.use_gpu)
+    if isfield(cfg, 'compute') && isfield(cfg.compute, 'use_gpu')
+        use_gpu = cfg.compute.use_gpu;
+    else
+        use_gpu = false;
+    end
+else
+    use_gpu = logical(options.use_gpu);
+end
+
+if use_gpu
+    try
+        g = gpuArray.ones(1, 1); %#ok<NASGU>
+    catch ME
+        fallback = true;
+        if isfield(cfg, 'compute') && isfield(cfg.compute, 'fallback_cpu')
+            fallback = cfg.compute.fallback_cpu;
+        end
+        if fallback
+            warning('[acbeam.synthetic.line] GPU unavailable: %s. Falling back to CPU.', ME.message);
+            use_gpu = false;
+        else
+            rethrow(ME);
+        end
+    end
 end
 
 % Extract geometry & frequency parameters
 M = size(array, 1);
 c = cfg.physics.c;
-fvec = cfg.freqVector;
+
+if ~isempty(options.freqVector)
+    fvec = options.freqVector;
+else
+    fvec = cfg.freqVector;
+end
 Nf = numel(fvec);
 J = options.numSources;
 
 % =========================================================================
-% PASSO 1: Discretizar a linha de fontes no espaço 3D (r_o_s [J x 3])
-% Dica: use linspace entre options.startPoint e options.endPoint
+% PASSO 1: Discretizar a linha de fontes no espaço 3D (r_oj [J x 3])
 % =========================================================================
-% TODO: Implemente a discretização das posições das fontes r_o_s [J x 3]
-r_o_s = zeros(J, 3);
+r_oj = zeros(J, 3);
 for dim = 1:3
-    r_o_s(:, dim) = linspace(options.startPoint(dim), options.endPoint(dim), J);
+    r_oj(:, dim) = linspace(options.startPoint(dim), options.endPoint(dim), J);
 end
 
 % =========================================================================
@@ -60,40 +94,53 @@ end
 %   r_0j : Distância de cada fonte ao centro do arranjo [0, 0, 0] (tamanho [J x 1])
 %   r_mj : Distância de cada fonte a cada microfone m (tamanho [J x M])
 % =========================================================================
-% TODO: Calcule r_0j e r_mj
-r_0j = sqrt(sum(r_o_s.^2, 2)); % [J x 1]
+r_0j = sqrt(sum(r_oj.^2, 2)); % [J x 1]
 
 r_mj = zeros(J, M);
 for m = 1:M
-    r_mj(:, m) = sqrt(sum((r_o_s - array(m, :)).^2, 2));
+    r_mj(:, m) = sqrt(sum((r_oj - array(m, :)).^2, 2));
 end
 
 % =========================================================================
-% PASSO 3: Inicializar a matriz CSM [M x M x Nf]
+% PASSO 3 & 4: Inicializar e montar a CSM (aceleração via CPU/GPU)
 % =========================================================================
-CSM = zeros(M, M, Nf);
+amp   = r_0j ./ r_mj;                    % [J x M] razão geométrica de divergência
+phase = (2 * pi / c) * (r_mj - r_0j); % [J x M] atraso relativo de propagação
 
-% =========================================================================
-% PASSO 4: Loop em frequência para montar a CSM
-%   Para cada frequência f = fvec(k):
-%     1. Avalie a pressão propagada p_{m,j}(f) da fonte j até o microfone m:
-%        p_{m,j}(f) = S_j(f) * (r_0j / r_mj) * exp(-1i * 2*pi*f/c * (r_mj - r_0j))
-%     2. Se options.coherence == "incoherent":
-%        G_{pq}(f) = sum_j ( p_{p,j}(f) * conj(p_{q,j}(f)) )
-%     3. Se options.coherence == "coherent":
-%        p_m(f) = sum_j ( p_{m,j}(f) )
-%        G_{pq}(f) = p_p(f) * conj(p_q(f))
-%     4. Preencha a metade triangular superior e espelhe o conjugado transposto:
-%        CSM(q, p, k) = Pxy;
-%        CSM(p, q, k) = conj(Pxy);
-% =========================================================================
+if use_gpu
+    amp   = gpuArray(amp);
+    phase = gpuArray(phase);
+    CSM   = gpuArray.zeros(M, M, Nf);
+else
+    CSM   = zeros(M, M, Nf);
+end
 
-% TODO: Escreva aqui o seu loop de cálculo da CSM!
-% Exemplo de esqueleto:
-% for k = 1:Nf
-%     f = fvec(k);
-%     ...
-% end
+is_incoherent = (options.coherence == "incoherent");
+
+for k = 1:Nf
+    f = fvec(k);
+    if isscalar(options.amplitude)
+        Sk = options.amplitude;
+    else
+        Sk = options.amplitude(k);
+    end
+    
+    % Matriz de pressão complexa: [J x M]
+    P = (Sk .* amp) .* exp(-1j * f * phase);
+    
+    if is_incoherent
+        % Incoerente: soma dos produtos cruzados das fontes pontuais
+        CSM(:, :, k) = P' * P;
+    else
+        % Coerente: superposição linear das pressões
+        P_tot = sum(P, 1); % [1 x M]
+        CSM(:, :, k) = P_tot' * P_tot;
+    end
+end
+
+if use_gpu && options.gather
+    CSM = gather(CSM);
+end
 
 % =========================================================================
 % PASSO 5: Calcular o Espectro Teórico de Referência (Ground-Truth)
@@ -101,7 +148,19 @@ CSM = zeros(M, M, Nf);
 %   onde p_ref = 20e-6 Pa
 % =========================================================================
 p_ref = 20e-6;
-% TODO: Calcule refSpec
-refSpec = zeros(1, Nf);
+
+if isscalar(options.amplitude)
+    Sk2 = (abs(options.amplitude)^2) * ones(1, Nf);
+else
+    Sk2 = abs(options.amplitude(:).').^2;
+end
+
+if is_incoherent
+    % Incoerente: soma das potências individuais das J fontes
+    refSpec = 10 * log10( (J .* Sk2) / (p_ref^2) );
+else
+    % Coerente: soma coerente (em fase) na distância de referência
+    refSpec = 10 * log10( ((J^2) .* Sk2) / (p_ref^2) );
+end
 
 end

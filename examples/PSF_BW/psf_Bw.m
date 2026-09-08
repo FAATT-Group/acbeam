@@ -10,8 +10,11 @@ mesh = acbeam.mesh.build(cfg);
 
 acbeam.config.print(cfg);
 %% load array coordinates
-opt = detectImportOptions('array_circular_0p71m_0p00m_35mics_6rings.txt');
-arrayData = readmatrix('array_circular_0p71m_0p00m_35mics_6rings.txt', opt);
+this_dir = fileparts(mfilename('fullpath'));
+if isempty(this_dir), this_dir = pwd; end
+array_file = fullfile(this_dir, 'array_circular_0p71m_0p00m_35mics_6rings.txt');
+opt = detectImportOptions(array_file);
+arrayData = readmatrix(array_file, opt);
 
 figure();
 plot(arrayData(:,1), arrayData(:,2), 'ko')
