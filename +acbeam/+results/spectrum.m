@@ -95,16 +95,14 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     [filepath, name, ~] = fileparts(run_file);
     dirpath  = fullfile(filepath, name, options.method);
 
-    nameFile = acbeam.utils.filename(cfg, name, options.method);
-    dataPath = fullfile(dirpath, nameFile);
+    [nameFile, dataPath] = acbeam.utils.filename(cfg, name, options.method, dirpath=dirpath);
 
     if ~isfile(dataPath)
         error('[acbeam.results.spectrum] %s file not found: %s\n  Run acbeam.algorithms.%s first.', ...
               options.method, dataPath, lower(options.method));
     end
 
-    nameSaveFile = ['Spectrum_' nameFile];
-    savePath     = fullfile(dirpath, nameSaveFile);
+    [nameSaveFile, savePath] = acbeam.utils.filename(cfg, name, options.method, prefix="Spectrum_", dirpath=dirpath);
 
     % ------------------------------------------------------------------
     % Load previously saved spectrum if requested

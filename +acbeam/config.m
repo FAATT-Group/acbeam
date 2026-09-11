@@ -124,8 +124,10 @@ classdef config
             ...                       %   0 = load BW.mat (default) | 1 = compute
             'BWField',        0,  ... % field assumption for beamwidth
             ...                       %   0 = far field (default) | 1 = near field
-            'HardWall',       1   ... % discount -6dB if the antenna are positioned on wall
-            )                         %   1 = on wall (default) | 0 = free
+            'HardWall',       1,  ... % discount -6dB if the antenna are positioned on wall
+            ...                       %   1 = on wall (default) | 0 = free
+            'namingStyle',    'clean' ... % output filename format: 'clean' (default, without run name) | 'legacy' (with run name)
+            )
 
         % ------------------------------------------------------------------
         % CPU / GPU execution
@@ -317,6 +319,7 @@ classdef config
             fprintf('    CW             = %d\n',               cfg.proc.CW);
             fprintf('    PSFNorm        = %d\n',               cfg.proc.PSFNorm);
             fprintf('    HardWall       = %d\n',               cfg.proc.HardWall);
+            fprintf('    namingStyle    = %s\n',               cfg.proc.namingStyle);
             fprintf('  Compute\n');
             fprintf('    use_gpu        = %d\n',               cfg.compute.use_gpu);
             if cfg.compute.use_gpu
@@ -410,6 +413,10 @@ classdef config
                 '[acbeam.config] proc.BWField must be 0 or 1. Got: %g', p.BWField);
             assert(ismember(p.HardWall, [0 1]), ...
                 '[acbeam.config] proc.HardWall must be 0 or 1. Got: %g', p.HardWall);
+            assert(ischar(p.namingStyle) || isstring(p.namingStyle), ...
+                '[acbeam.config] proc.namingStyle must be a char array or string.');
+            assert(ismember(lower(string(p.namingStyle)), ["clean", "legacy"]), ...
+                '[acbeam.config] proc.namingStyle must be ''clean'' or ''legacy''. Got: %s', string(p.namingStyle));
         end
 
         function check_compute_(c)
