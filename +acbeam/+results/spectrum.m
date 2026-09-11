@@ -102,7 +102,7 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
               options.method, dataPath, lower(options.method));
     end
 
-    [nameSaveFile, savePath] = acbeam.utils.filename(cfg, name, options.method, prefix="Spectrum_", dirpath=dirpath);
+    [nameSaveFile, savePath] = acbeam.utils.filename(cfg, name, options.method, prefix="Spec_", dirpath=dirpath);
 
     % ------------------------------------------------------------------
     % Load previously saved spectrum if requested

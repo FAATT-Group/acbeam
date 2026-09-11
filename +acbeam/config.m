@@ -126,7 +126,7 @@ classdef config
             ...                       %   0 = far field (default) | 1 = near field
             'HardWall',       1,  ... % discount -6dB if the antenna are positioned on wall
             ...                       %   1 = on wall (default) | 0 = free
-            'namingStyle',    'clean' ... % output filename format: 'clean' (default, without run name) | 'legacy' (with run name)
+            'namingStyle',    'compact' ... % output filename format: 'compact' (default, short tokens) | 'clean' (descriptive) | 'legacy' (with run name)
             )
 
         % ------------------------------------------------------------------
@@ -415,8 +415,8 @@ classdef config
                 '[acbeam.config] proc.HardWall must be 0 or 1. Got: %g', p.HardWall);
             assert(ischar(p.namingStyle) || isstring(p.namingStyle), ...
                 '[acbeam.config] proc.namingStyle must be a char array or string.');
-            assert(ismember(lower(string(p.namingStyle)), ["clean", "legacy"]), ...
-                '[acbeam.config] proc.namingStyle must be ''clean'' or ''legacy''. Got: %s', string(p.namingStyle));
+            assert(ismember(lower(string(p.namingStyle)), ["compact", "clean", "legacy"]), ...
+                '[acbeam.config] proc.namingStyle must be ''compact'', ''clean'' or ''legacy''. Got: %s', string(p.namingStyle));
         end
 
         function check_compute_(c)

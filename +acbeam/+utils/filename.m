@@ -5,26 +5,28 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
 %   nameFile             = acbeam.utils.filename(cfg, name)
 %   nameFile             = acbeam.utils.filename(cfg, name, method)
 %   [nameFile, fullPath] = acbeam.utils.filename(cfg, name, method, dirpath=dirpath)
-%   [nameFile, fullPath] = acbeam.utils.filename(cfg, name, method, style="clean")
-%   [nameFile, fullPath] = acbeam.utils.filename(cfg, name, method, prefix="Spectrum_")
+%   [nameFile, fullPath] = acbeam.utils.filename(cfg, name, method, style="compact")
+%   [nameFile, fullPath] = acbeam.utils.filename(cfg, name, method, prefix="Spec_")
 %
 % DESCRIPTION
 %   Builds the canonical filename for beamforming output files (e.g. CBF,
 %   DBF, CLEAN, DAMAS) based on processing parameters in cfg and run name.
 %   Used across acbeam algorithms and results to ensure consistent file naming.
 %
-%   Supports two naming conventions configured via cfg.proc.namingStyle:
-%     - 'clean'  (default): Omits run name from filename to prevent Windows
-%                           MAX_PATH (260 character) limits, as the run name
-%                           is already preserved in the parent folder path:
-%                           <run_dir>/<run_name>/<METHOD>/<METHOD>_..._z_0.495m.mat
-%     - 'legacy'          : Appends _<run_name> at the end of the filename:
-%                           <run_dir>/<run_name>/<METHOD>/<METHOD>_..._z_0.495m_<run_name>.mat
+%   Supports three naming conventions configured via cfg.proc.namingStyle:
+%     - 'compact' (default): Short tokens without redundant characters to
+%                           guarantee paths stay safely under the Windows
+%                           MAX_PATH (260 character) limit:
+%                           <run_dir>/<run_name>/<METHOD>/<METHOD>_51k_ov75_L1.500_0.475_d0.040_0.040_C0.00_0.00_z0.495.mat
+%     - 'clean'            : Verbose descriptive parameters without run name:
+%                           <run_dir>/<run_name>/<METHOD>/<METHOD>_51200Hz_Overlap_0.75_Lxy_..._z_0.495m.mat
+%     - 'legacy'           : Verbose descriptive parameters with run name appended:
+%                           <run_dir>/<run_name>/<METHOD>/<METHOD>_51200Hz_Overlap_..._<run_name>.mat
 %
 %   When dirpath is provided and checkExist=true (default), the function
 %   intelligently checks disk: if the requested style file is not found on
-%   disk but the alternative style file exists, it automatically resolves to
-%   the existing file for seamless backward compatibility when reading.
+%   disk but an older style file exists (compact, clean, or legacy), it
+%   automatically resolves to the existing file for seamless backward compatibility.
 %
 % INPUT
 %   cfg     (1,1) acbeam.config   configuration object
@@ -34,7 +36,7 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
 %
 % OPTIONS (name-value)
 %   dirpath     (1,1) string   directory path where file is stored (default: "")
-%   style       (1,1) string   naming style override ("clean" or "legacy", default: "")
+%   style       (1,1) string   naming style override ("compact", "clean", or "legacy", default: "")
 %   prefix      (1,1) string   prefix string prepended to filename (default: "")
 %   checkExist  (1,1) logical  check disk and fallback to alternative style if found (default: true)
 %
@@ -45,7 +47,7 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
 % EXAMPLE
 %   [~, name, ~] = fileparts('data/run01.mat');
 %   nameFile = acbeam.utils.filename(cfg, name, 'CBF');
-%   % -> 'CBF_51200Hz_Overlap_0.75_Lxy_1.000_1.000m_dxy_0.040_0.040m_Cxy_0.000_0.000_z_1.000m.mat'
+%   % -> 'CBF_51k_ov75_L1.500_0.475_d0.040_0.040_C0.00_0.00_z0.495.mat'
 %
 % SEE ALSO
 %   acbeam.algorithms.cbf, acbeam.results.map, acbeam.results.spectrum
@@ -65,58 +67,109 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
         fullPath (1,1) string
     end
 
-    % Base stem with algorithm parameters
-    baseStem = sprintf(['%s_%dHz_Overlap_%.2f_' ...
-                        'Lxy_%.3f_%.3fm_dxy_%.3f_%.3fm_' ...
-                        'Cxy_%.3f_%.3f_z_%.3fm'], ...
-                        method, ...
-                        cfg.freq.SampleRate, ...
-                        cfg.freq.BlockOverlap, ...
-                        cfg.mesh.Lx,   cfg.mesh.Ly, ...
-                        cfg.mesh.gridx, cfg.mesh.gridy, ...
-                        cfg.mesh.Cx,   cfg.mesh.Cy, ...
-                        cfg.mesh.z);
+    % ------------------------------------------------------------------
+    % 1. Build compact stem (short, concise, safe for MAX_PATH)
+    % ------------------------------------------------------------------
+    fs_val = cfg.freq.SampleRate;
+    if mod(fs_val, 1000) == 0
+        fs_str = sprintf('%dk', round(fs_val / 1000));
+    elseif abs(fs_val - round(fs_val/1000)*1000) < 500
+        fs_str = sprintf('%dk', round(fs_val / 1000));
+    else
+        fs_str = sprintf('%.1fk', fs_val / 1000);
+    end
 
-    prefixStem = options.prefix + string(baseStem);
+    ov_str = sprintf('ov%.0f', cfg.freq.BlockOverlap * 100);
+    L_str  = sprintf('L%.3f_%.3f', cfg.mesh.Lx, cfg.mesh.Ly);
+    d_str  = sprintf('d%.3f_%.3f', cfg.mesh.gridx, cfg.mesh.gridy);
+    C_str  = sprintf('C%.2f_%.2f', cfg.mesh.Cx, cfg.mesh.Cy);
+    z_str  = sprintf('z%.3f', cfg.mesh.z);
 
-    cleanFile = prefixStem + ".mat";
+    compactStem = sprintf('%s_%s_%s_%s_%s_%s_%s', ...
+        method, fs_str, ov_str, L_str, d_str, C_str, z_str);
+
+    % ------------------------------------------------------------------
+    % 2. Build verbose stem (legacy descriptive format)
+    % ------------------------------------------------------------------
+    verboseStem = sprintf(['%s_%dHz_Overlap_%.2f_' ...
+                           'Lxy_%.3f_%.3fm_dxy_%.3f_%.3fm_' ...
+                           'Cxy_%.3f_%.3f_z_%.3fm'], ...
+                           method, ...
+                           cfg.freq.SampleRate, ...
+                           cfg.freq.BlockOverlap, ...
+                           cfg.mesh.Lx,   cfg.mesh.Ly, ...
+                           cfg.mesh.gridx, cfg.mesh.gridy, ...
+                           cfg.mesh.Cx,   cfg.mesh.Cy, ...
+                           cfg.mesh.z);
+
+    % ------------------------------------------------------------------
+    % 3. Prefix resolution for compact vs verbose
+    % ------------------------------------------------------------------
+    prefixIn = string(options.prefix);
+    if prefixIn == "Spectrum_"
+        prefixCompact = "Spec_";
+        prefixVerbose = "Spectrum_";
+    elseif prefixIn == "Spec_"
+        prefixCompact = "Spec_";
+        prefixVerbose = "Spectrum_";
+    else
+        prefixCompact = prefixIn;
+        prefixVerbose = prefixIn;
+    end
+
+    compactFile = prefixCompact + string(compactStem) + ".mat";
+    cleanFile   = prefixVerbose + string(verboseStem) + ".mat";
 
     cleanName = strtrim(name);
     if cleanName ~= ""
-        legacyFile = prefixStem + "_" + cleanName + ".mat";
+        legacyFile = prefixVerbose + string(verboseStem) + "_" + cleanName + ".mat";
     else
         legacyFile = cleanFile;
     end
 
-    % Determine preferred naming style
+    % ------------------------------------------------------------------
+    % 4. Determine preferred naming style
+    % ------------------------------------------------------------------
     style = lower(strtrim(options.style));
     if style == ""
         if isfield(cfg.proc, 'namingStyle')
             style = lower(string(cfg.proc.namingStyle));
         else
-            style = "clean";
+            style = "compact";
         end
     end
 
-    if style == "clean"
-        primaryFile   = cleanFile;
-        secondaryFile = legacyFile;
-    elseif style == "legacy"
-        primaryFile   = legacyFile;
-        secondaryFile = cleanFile;
-    else
-        error('acbeam:utils:filename:invalidStyle', ...
-            'Invalid naming style: "%s". Must be "clean" or "legacy".', style);
+    switch style
+        case "compact"
+            primaryFile = compactFile;
+            fallbackCandidates = [cleanFile, legacyFile, ...
+                prefixVerbose + string(compactStem) + ".mat", ...
+                prefixCompact + string(verboseStem) + ".mat"];
+        case "clean"
+            primaryFile = cleanFile;
+            fallbackCandidates = [compactFile, legacyFile];
+        case "legacy"
+            primaryFile = legacyFile;
+            fallbackCandidates = [compactFile, cleanFile];
+        otherwise
+            error('acbeam:utils:filename:invalidStyle', ...
+                'Invalid naming style: "%s". Must be "compact", "clean" or "legacy".', style);
     end
 
-    % Intelligent fallback when dirpath is provided
+    % ------------------------------------------------------------------
+    % 5. Intelligent fallback if dirpath is provided
+    % ------------------------------------------------------------------
     nameFile = primaryFile;
     if options.dirpath ~= "" && options.checkExist
-        primaryPath   = fullfile(options.dirpath, primaryFile);
-        secondaryPath = fullfile(options.dirpath, secondaryFile);
-
-        if ~isfile(primaryPath) && isfile(secondaryPath)
-            nameFile = secondaryFile;
+        primaryPath = fullfile(options.dirpath, primaryFile);
+        if ~isfile(primaryPath)
+            for cand = fallbackCandidates
+                candPath = fullfile(options.dirpath, cand);
+                if isfile(candPath)
+                    nameFile = cand;
+                    break;
+                end
+            end
         end
     end
 
