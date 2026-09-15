@@ -73,7 +73,8 @@ function [data, fs, channel_names] = read_scadas(file_path, options)
             'No SCADAS signal structs (with y_values.values) found in "%s".', file_path);
     end
 
-    channel_names = valid_names;
+    % Guarantee channels are sorted in ascending order (Signal_00 to Signal_34)
+    channel_names = sort(valid_names);
     M = numel(channel_names);
 
     % ------------------------------------------------------------------
@@ -90,7 +91,12 @@ function [data, fs, channel_names] = read_scadas(file_path, options)
 
     % Sampling frequency from x_values.increment (dt)
     if isfield(first_ch, 'x_values') && isfield(first_ch.x_values, 'increment') && first_ch.x_values.increment > 0
-        fs = 1.0 / double(first_ch.x_values.increment);
+        fs_calc = 1.0 / double(first_ch.x_values.increment);
+        if abs(fs_calc - round(fs_calc)) < 1e-3
+            fs = round(fs_calc);
+        else
+            fs = fs_calc;
+        end
     else
         fs = NaN;
     end

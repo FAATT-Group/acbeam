@@ -28,7 +28,7 @@ if ~isfolder(csm_folder)
 end
 
 csm_file_name = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
-    cfg.freq.SampleRate, cfg.freq.BlockOverlap, name);
+    round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
 save_path = fullfile(csm_folder, csm_file_name);
 
 fprintf('[acbeam.synthetic.save] Saving synthetic CSM to: %s\n', save_path);

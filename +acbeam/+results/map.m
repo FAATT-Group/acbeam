@@ -112,9 +112,14 @@ function [b_k, mesh, matFileObj] = map(run_file, cfg, options)
     % b is stored as single in the matfile; cast to double for processing
     % ------------------------------------------------------------------
     if options.k > 0
-        b_k = abs(mfData.b(:,:, options.k));   % [Ny x Nx]
+        b_size = size(mfData, 'b');
+        if numel(b_size) == 2
+            b_k = abs(mfData.b(:, :));         % [Ny x Nx] when Nf == 1
+        else
+            b_k = abs(mfData.b(:,:, options.k)); % [Ny x Nx]
+        end
     else
-        b_k = abs(mfData.b);                    % [Ny x Nx x Nf]
+        b_k = abs(mfData.b);                    % [Ny x Nx x Nf] or [Ny x Nx]
     end
 
     mesh = mfData.mesh;

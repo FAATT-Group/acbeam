@@ -65,9 +65,13 @@ function CSM = load(run_file, cfg, options)
     % Resolve CSM file path (mirrors naming convention in build.m)
     % ------------------------------------------------------------------
     [filepath, name, ~] = fileparts(run_file);
-    dirpath  = fullfile(filepath, name);
+    if filepath == ""
+        dirpath = fullfile(pwd, name);
+    else
+        dirpath = fullfile(filepath, name);
+    end
     nameCSM  = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
-                       cfg.freq.SampleRate, cfg.freq.BlockOverlap, name);
+                       round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
     csm_path = fullfile(dirpath, nameCSM);
 
     if ~isfile(csm_path)

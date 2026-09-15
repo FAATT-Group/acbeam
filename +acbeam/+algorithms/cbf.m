@@ -280,11 +280,13 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
         for k = k0:Nf
             % load and optionally process CSM slice
             CSM_k = CSM.CSM(:, :, k);                                      % [M x M]
-            CSM_k = apply_dr(CSM_k) .* DC;                                 % Apply Diag Remove and Discount
 
-            % steering vector for this frequency
+            % steering vector for this frequency (evaluated before diagonal removal if CW enabled)
             H_k = H(:, :, k);
             H_k = apply_cw(CSM_k, H_k);                                   % [M x Ngrid]
+
+            % process CSM: diagonal removal and HardWall discount
+            CSM_k = apply_dr(CSM_k) .* DC;                                 % Apply Diag Remove and Discount
 
             % CBF: b(n,k) = h_k^H * CSM_k * h_k
             CH  = CSM_k * H_k;                                            % [M x Ngrid]
@@ -299,7 +301,11 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
                 k_start = batch_start;
                 k_end   = k;
                 n_write = k_end - k_start + 1;
-                mf.b(:, :, k_start:k_end) = b_batch(:, :, 1:n_write);
+                if Nf == 1
+                    mf.b(:, :) = b_batch(:, :, 1);
+                else
+                    mf.b(:, :, k_start:k_end) = b_batch(:, :, 1:n_write);
+                end
                 batch_start = k + 1;
                 mf.latestFreqIdx = k_end;
                 fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', k_start, k_end, Nf);
@@ -315,11 +321,13 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 
             % load and optionally process CSM slice
             CSM_k = acbeam.utils.to_device(CSM.CSM(:, :, kb:k_end), cfg); % [M x M x batchFreq]
-            CSM_k = apply_dr(CSM_k) .* DC;                                % Apply Diag Remove and Discount
 
-            % steering vector for this frequency batch
+            % steering vector for this frequency batch (evaluated before diagonal removal if CW enabled)
             H_k = H(:, :, kb:k_end);
             H_k = apply_cw(CSM_k, H_k);                                   % [M x Ngrid x batchFreq]
+
+            % process CSM: diagonal removal and HardWall discount
+            CSM_k = apply_dr(CSM_k) .* DC;                                % Apply Diag Remove and Discount
 
             % CBF: b(n,k) = h_k^H * CSM_k * h_k
             CH  = pagemtimes(CSM_k, H_k);                                 % [M x Ngrid x batchFreq]
@@ -328,7 +336,11 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
             b_k = reshape(b_k, Ny, Nx, []);
 
             % Flush batch to disk
-            mf.b(:, :, kb:k_end) = gather(b_k);
+            if Nf == 1
+                mf.b(:, :) = gather(b_k);
+            else
+                mf.b(:, :, kb:k_end) = gather(b_k);
+            end
             mf.latestFreqIdx = k_end;
             fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', kb, k_end, Nf);
         end

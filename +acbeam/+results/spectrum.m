@@ -153,7 +153,12 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     % ------------------------------------------------------------------
     iy   = find(roi_y);
     ix   = find(roi_x);
-    b_roi = abs(mfData.b(iy, ix, :));    % [nRy x nRx x Nf]
+    b_size = size(mfData, 'b');
+    if numel(b_size) == 2
+        b_roi = abs(mfData.b(iy, ix));    % [nRy x nRx]
+    else
+        b_roi = abs(mfData.b(iy, ix, :)); % [nRy x nRx x Nf]
+    end
 
     % ------------------------------------------------------------------
     % Frequency vector
@@ -180,7 +185,12 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     PSFnorm = ones(numel(freq), 1);         % default: no normalization
 
     if cfg.proc.PSFNorm
-        PSF_roi = abs(mfData.PSF(iy, ix, :));             % [nRy x nRx x Nf]
+        psf_size = size(mfData, 'PSF');
+        if numel(psf_size) == 2
+            PSF_roi = abs(mfData.PSF(iy, ix));
+        else
+            PSF_roi = abs(mfData.PSF(iy, ix, :));             % [nRy x nRx x Nf]
+        end
         PSFnorm = squeeze(sum(PSF_roi, [1 2]));           % [Nf x 1]
         spec    = spec ./ PSFnorm;
     end

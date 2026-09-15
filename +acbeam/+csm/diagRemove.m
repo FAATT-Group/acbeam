@@ -47,6 +47,6 @@ function CSM_k = diagRemove(CSM_k)
     % Element-wise removal of the main diagonal.
     % Equivalent to CSM_k - diag(diag(CSM_k)) but avoids intermediate
     % allocations — faster for large M and compatible with gpuArray.
-    CSM_k = CSM_k .* (1 - eye(size(CSM_k, 1)));
+    CSM_k = CSM_k .* (1 - eye(size(CSM_k, 1), 'like', CSM_k));
 
 end

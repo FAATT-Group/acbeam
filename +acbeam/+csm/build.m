@@ -78,7 +78,14 @@ function build(target_path, arg2, arg3)
                 'Run file not found: %s', target_path);
         end
         % Ingest data using SCADAS reader
-        data = acbeam.utils.read_scadas(target_path);
+        [data, file_fs] = acbeam.utils.read_scadas(target_path);
+        if ~isnan(file_fs) && file_fs > 0
+            if abs(file_fs - round(file_fs)) < 1e-3
+                cfg.freq.SampleRate = round(file_fs);
+            else
+                cfg.freq.SampleRate = file_fs;
+            end
+        end
     elseif nargin == 3
         % Signature: build(target_path, data, cfg)
         target_path = string(target_path);
@@ -239,7 +246,7 @@ function build(target_path, arg2, arg3)
     % ------------------------------------------------------------------
     % Save to v7.3 (HDF5) — enables partial loading by frequency slice
     % ------------------------------------------------------------------
-    nameCSM   = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', fs, cfg.freq.BlockOverlap, name);
+    nameCSM   = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', round(fs), cfg.freq.BlockOverlap, name);
     save_path = fullfile(dirpath, nameCSM);
     save(save_path, 'CSM', '-v7.3');
 
