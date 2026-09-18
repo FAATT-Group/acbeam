@@ -73,7 +73,7 @@ function test_smart_naming()
 
     % Prefix test (Spec_)
     fn_spec = acbeam.utils.filename(cfg, run_name, 'CBF', prefix='Spec_');
-    expected_spec = 'Spec_CBF_51k_ov75_L1.500_0.475_d0.040_0.040_C0.00_0.00_z0.495.mat';
+    expected_spec = 'Spec_CBF_51k_ov75_L1.500_0.475_d0.040_0.040_C0.00_0.00_z0.495_R0.300_0.300_dC0.00_0.00.mat';
     assert(strcmp(fn_spec, expected_spec), ...
         sprintf('Expected "%s", got "%s"', expected_spec, fn_spec));
     fprintf('Spectrum filename: %s (Length: %d)\n', fn_spec, strlength(fn_spec));
@@ -186,6 +186,179 @@ function test_smart_naming()
     repaired_info = dir(compact_cbf_path);
     assert(repaired_info.bytes > 0, 'Corrupt file should be removed and recreated with non-zero bytes');
     fprintf('[PASS] 0-byte safeguard successfully recovered from corrupted file.\n');
+
+    % 6. Test Multi-ROI Spectrum Conflict Resolution
+    fprintf('Testing Multi-ROI spectrum conflict prevention...\n');
+    % ROI 1: Propeller region
+    cfg_roi1 = cfg;
+    cfg_roi1.roi.Rx = 0.12;
+    cfg_roi1.roi.Ry = 0.12;
+    cfg_roi1.roi.DeltaX = 0.0;
+    cfg_roi1.roi.DeltaY = 0.0;
+    cfg_roi1.roi.tag = 'prop';
+    [spec1, freq1] = acbeam.results.spectrum(csm_file, cfg_roi1);
+
+    % ROI 2: Airfoil / offset region
+    cfg_roi2 = cfg;
+    cfg_roi2.roi.Rx = 0.06;
+    cfg_roi2.roi.Ry = 0.08;
+    cfg_roi2.roi.DeltaX = 0.03;
+    cfg_roi2.roi.DeltaY = -0.02;
+    cfg_roi2.roi.tag = 'airfoil';
+    [spec2, freq2] = acbeam.results.spectrum(csm_file, cfg_roi2);
+
+    % Verify both spectrum files exist on disk simultaneously
+    spec1_name = acbeam.utils.filename(cfg_roi1, 'synthetic_run', 'CBF', prefix='Spec_');
+    spec2_name = acbeam.utils.filename(cfg_roi2, 'synthetic_run', 'CBF', prefix='Spec_');
+    assert(~strcmp(spec1_name, spec2_name), 'Spectrum filenames for different ROIs MUST be distinct');
+    assert(isfile(fullfile(cbf_dir, spec1_name)), 'Spectrum 1 must exist on disk');
+    assert(isfile(fullfile(cbf_dir, spec2_name)), 'Spectrum 2 must exist on disk');
+
+    % Test reload with load=true
+    [spec1_loaded, freq1_loaded] = acbeam.results.spectrum(csm_file, cfg_roi1, load=true);
+    [spec2_loaded, freq2_loaded] = acbeam.results.spectrum(csm_file, cfg_roi2, load=true);
+    assert(isequal(spec1, spec1_loaded), 'Loaded spectrum 1 must match computed spectrum 1');
+    assert(isequal(spec2, spec2_loaded), 'Loaded spectrum 2 must match computed spectrum 2');
+    fprintf('[PASS] Multi-ROI spectra persist independently and reload without conflicts.\n');
+
+    % 7. Test Missing DeltaX/DeltaY Field Robustness
+    fprintf('Testing missing DeltaX/DeltaY field handling...\n');
+    cfg_minimal = cfg;
+    cfg_minimal.roi = struct('Rx', 0.15, 'Ry', 0.15); % no DeltaX, DeltaY, tag
+    fn_minimal = acbeam.utils.filename(cfg_minimal, 'synthetic_run', 'CBF', prefix='Spec_');
+    assert(contains(fn_minimal, 'R0.150_0.150_dC0.00_0.00'), 'Minimal ROI struct must default to dC0.00_0.00');
+    [spec_min, freq_min] = acbeam.results.spectrum(csm_file, cfg_minimal);
+    assert(~isempty(spec_min), 'Spectrum computation must succeed with minimal ROI struct');
+    fprintf('[PASS] Minimal ROI struct without DeltaX/DeltaY works seamlessly.\n');
+
+    % 8. Test Millimeter Offset Precision (Sub-centimeter Resolution)
+    fprintf('Testing millimeter offset adaptive precision...\n');
+    cfg_mm1 = cfg;
+    cfg_mm1.roi.Rx = 0.10; cfg_mm1.roi.Ry = 0.10;
+    cfg_mm1.roi.DeltaX = 0.020; cfg_mm1.roi.DeltaY = 0.0;
+    fn_mm1 = acbeam.utils.filename(cfg_mm1, 'synthetic_run', 'CBF', prefix='Spec_');
+
+    cfg_mm2 = cfg;
+    cfg_mm2.roi.Rx = 0.10; cfg_mm2.roi.Ry = 0.10;
+    cfg_mm2.roi.DeltaX = 0.025; cfg_mm2.roi.DeltaY = 0.0; % 5 mm difference
+    fn_mm2 = acbeam.utils.filename(cfg_mm2, 'synthetic_run', 'CBF', prefix='Spec_');
+
+    assert(~strcmp(fn_mm1, fn_mm2), 'Millimeter offsets must yield distinct filenames without collision');
+    assert(contains(fn_mm2, 'dC0.025_0.000'), 'Millimeter precision should format with 3 decimals');
+    fprintf('[PASS] Millimeter offset adaptive precision verified (%s vs %s).\n', fn_mm1, fn_mm2);
+
+    % 9. Test Load Protection against Mismatched ROIs
+    fprintf('Testing load=true protection against mismatched ROIs...\n');
+    cfg_nonexistent = cfg;
+    cfg_nonexistent.roi.Rx = 0.01;
+    cfg_nonexistent.roi.Ry = 0.01;
+    error_caught = false;
+    try
+        acbeam.results.spectrum(csm_file, cfg_nonexistent, load=true);
+    catch ME
+        error_caught = true;
+    end
+    assert(error_caught, 'load=true must throw an error when requested ROI has not been computed');
+    fprintf('[PASS] load=true correctly refused to return corrupt/unmatched ROI data.\n');
+
+    % 10. Test Long Path (>= 260 characters) Spectrum Save & Load
+    fprintf('Testing Spectrum save and load on paths >= 260 characters...\n');
+    t_long_base = fullfile(tempdir, 'acbeam_test_longpath');
+    if exist(t_long_base, 'dir'), rmdir(t_long_base, 's'); end
+    fn_spec_test = acbeam.utils.filename(cfg, 'run_long', 'CBF', prefix='Spec_');
+    fn_cbf_test  = acbeam.utils.filename(cfg, 'run_long', 'CBF');
+    target_len = 265;
+    pad_len = target_len - strlength(t_long_base) - strlength(fn_spec_test) - strlength('run_long') - strlength('CBF') - 4;
+    if pad_len > 0
+        deep_dir = fullfile(t_long_base, repmat('d', 1, pad_len));
+    else
+        deep_dir = t_long_base;
+    end
+    cbf_dir_long = fullfile(deep_dir, 'run_long', 'CBF');
+    [~, ~] = mkdir(cbf_dir_long);
+    long_run_file = fullfile(deep_dir, 'run_long.mat');
+
+    % Create minimal CBF map file in the deep path
+    mesh_synth = acbeam.mesh.build(cfg);
+    cbf_data = struct('mesh', mesh_synth, 'freq', cfg.freqVector, ...
+        'b', ones(mesh_synth.gridSize(1), mesh_synth.gridSize(2), numel(cfg.freqVector)), ...
+        'PSF', ones(mesh_synth.gridSize(1), mesh_synth.gridSize(2)));
+    save(fullfile(cbf_dir_long, fn_cbf_test), '-struct', 'cbf_data', '-v7');
+
+    % Compute and save spectrum at long path (>= 260 chars)
+    [spec_lp, freq_lp] = acbeam.results.spectrum(long_run_file, cfg);
+    assert(~isempty(spec_lp), 'Spectrum computed at long path must not be empty');
+
+    % Load spectrum at long path with load=true
+    [spec_lp_loaded, freq_lp_loaded] = acbeam.results.spectrum(long_run_file, cfg, load=true);
+    assert(isequal(spec_lp, spec_lp_loaded), 'Loaded spectrum at long path must match computed spectrum');
+
+    if exist(t_long_base, 'dir'), rmdir(t_long_base, 's'); end
+    fprintf('[PASS] Spectrum save and load on paths >= 260 characters verified successfully.\n');
+
+    % 11. Test todB conversion on load=true (Pa²/Hz <-> dB)
+    fprintf('Testing todB conversion on load=true...\n');
+    cfg_todB = cfg;
+    % Save with todB = true
+    [spec_db_saved, freq_db] = acbeam.results.spectrum(csm_file, cfg_todB, todB=true);
+    % Reload with todB = false
+    [spec_lin_loaded, ~] = acbeam.results.spectrum(csm_file, cfg_todB, todB=false, load=true);
+    Pref2 = (20e-6)^2;
+    expected_lin = Pref2 * 10.^(spec_db_saved / 10);
+    assert(max(abs(spec_lin_loaded - expected_lin)) < 1e-6, ...
+        'load=true with todB=false must correctly convert stored dB to linear Pa^2/Hz');
+
+    % Save with todB = false
+    [spec_lin_saved, ~] = acbeam.results.spectrum(csm_file, cfg_todB, todB=false);
+    % Reload with todB = true
+    [spec_db_loaded, ~] = acbeam.results.spectrum(csm_file, cfg_todB, todB=true, load=true);
+    expected_db = 10 * log10(spec_lin_saved ./ Pref2);
+    assert(max(abs(spec_db_loaded - expected_db)) < 1e-6, ...
+        'load=true with todB=true must correctly convert stored linear to dB');
+    fprintf('[PASS] todB bidirectional conversion on load=true verified successfully.\n');
+
+    % 12. Test ROI offset DeltaX/DeltaY mismatch validation on load=true
+    fprintf('Testing ROI offset DeltaX/DeltaY validation on load=true...\n');
+    cfg_offset = cfg;
+    cfg_offset.roi.Rx = 0.20;
+    cfg_offset.roi.Ry = 0.20;
+    cfg_offset.roi.DeltaX = 0.05;
+    cfg_offset.roi.DeltaY = 0.02;
+    [~, ~] = acbeam.results.spectrum(csm_file, cfg_offset);
+
+    % Try reloading with mismatched offset but same dimensions
+    cfg_mismatch = cfg_offset;
+    cfg_mismatch.roi.DeltaX = 0.00;
+    error_offset = false;
+    try
+        acbeam.results.spectrum(csm_file, cfg_mismatch, load=true);
+    catch
+        error_offset = true;
+    end
+    assert(error_offset, 'load=true must reject data with mismatched DeltaX/DeltaY');
+    fprintf('[PASS] ROI offset DeltaX/DeltaY mismatch validation verified successfully.\n');
+
+    % 13. Test Corrupt (non-zero byte) Spectrum File Recovery
+    fprintf('Testing corrupt non-zero-byte spectrum file recovery...\n');
+    spec_fn = acbeam.utils.filename(cfg_offset, 'synthetic_run', 'CBF', prefix='Spec_');
+    spec_path = fullfile(cbf_dir, spec_fn);
+    fid_corrupt = fopen(spec_path, 'w');
+    fwrite(fid_corrupt, [1 2 3 4 5], 'uint8'); % invalid truncated file
+    fclose(fid_corrupt);
+
+    error_corrupt = false;
+    try
+        acbeam.results.spectrum(csm_file, cfg_offset, load=true);
+    catch
+        error_corrupt = true;
+    end
+    assert(error_corrupt, 'Corrupted spectrum file should raise an error on load=true');
+    assert(~isfile(spec_path), 'Corrupted spectrum file should be automatically removed');
+
+    % Recomputing should work cleanly now that the corrupt file was removed
+    [spec_recovered, ~] = acbeam.results.spectrum(csm_file, cfg_offset);
+    assert(~isempty(spec_recovered), 'Recomputation must succeed after corrupt file removal');
+    fprintf('[PASS] Corrupt non-zero-byte spectrum file recovery verified successfully.\n');
 
     fprintf('\n=== ALL TESTS PASSED SUCCESSFULLY! ===\n');
 end

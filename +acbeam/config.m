@@ -100,7 +100,8 @@ classdef config
             'Rx',      0.300, ... % ROI width  (x direction)                   [m]
             'Ry',      0.300, ... % ROI height (y direction)                   [m]
             'DeltaX', 0,     ... % ROI center offset in x                     [m]
-            'DeltaY', 0      ... % ROI center offset in y                     [m]
+            'DeltaY', 0,     ... % ROI center offset in y                     [m]
+            'tag',    ""     ... % optional ROI identifier/tag (e.g. 'prop', 'airfoil')
             )
 
         % ------------------------------------------------------------------
@@ -189,6 +190,22 @@ classdef config
         %   cfg = acbeam.config();
         %   cfg.physics.c   = 343.5;
         %   cfg.freq.nfft   = 8192;
+        end
+
+        function obj = set.roi(obj, val)
+            if ~isstruct(val)
+                error('[acbeam.config] roi must be a struct.');
+            end
+            if ~isfield(val, 'DeltaX') || isempty(val.DeltaX)
+                val.DeltaX = 0;
+            end
+            if ~isfield(val, 'DeltaY') || isempty(val.DeltaY)
+                val.DeltaY = 0;
+            end
+            if ~isfield(val, 'tag')
+                val.tag = "";
+            end
+            obj.roi = val;
         end
 
 
@@ -390,6 +407,22 @@ classdef config
                 '[acbeam.config] roi.Rx must be a positive scalar. Got: %g', r.Rx);
             assert(isnumeric(r.Ry) && r.Ry > 0, ...
                 '[acbeam.config] roi.Ry must be a positive scalar. Got: %g', r.Ry);
+            if isfield(r, 'DeltaX') && ~isempty(r.DeltaX)
+                assert(isnumeric(r.DeltaX) && isscalar(r.DeltaX), ...
+                    '[acbeam.config] roi.DeltaX must be a numeric scalar.');
+            end
+            if isfield(r, 'DeltaY') && ~isempty(r.DeltaY)
+                assert(isnumeric(r.DeltaY) && isscalar(r.DeltaY), ...
+                    '[acbeam.config] roi.DeltaY must be a numeric scalar.');
+            end
+            if isfield(r, 'tag') && ~isempty(r.tag)
+                assert(ischar(r.tag) || isstring(r.tag), ...
+                    '[acbeam.config] roi.tag must be a char array or string.');
+            end
+            if isfield(r, 'name') && ~isempty(r.name)
+                assert(ischar(r.name) || isstring(r.name), ...
+                    '[acbeam.config] roi.name must be a char array or string.');
+            end
         end
 
         function check_proc_(p)

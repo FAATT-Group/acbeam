@@ -78,9 +78,11 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     arguments (Input)
         run_file (1,1) string
         cfg      (1,1) acbeam.config
-        options.method (1,1) string {mustBeMember(options.method, "CBF")} = 'CBF'
-        options.todB   (1,1) logical = true
-        options.load   (1,1) logical = false
+        options.method     (1,1) string {mustBeMember(options.method, "CBF")} = 'CBF'
+        options.todB       (1,1) logical = true
+        options.load       (1,1) logical = false
+        options.tag        (1,1) string = ""
+        options.includeROI = []
     end
 
     arguments (Output)
@@ -95,25 +97,122 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     [filepath, name, ~] = fileparts(run_file);
     dirpath  = fullfile(filepath, name, options.method);
 
-    [nameFile, dataPath] = acbeam.utils.filename(cfg, name, options.method, dirpath=dirpath);
+    [~, dataPath] = acbeam.utils.filename(cfg, name, options.method, dirpath=dirpath);
 
     if ~isfile(dataPath)
         error('[acbeam.results.spectrum] %s file not found: %s\n  Run acbeam.algorithms.%s first.', ...
               options.method, dataPath, lower(options.method));
     end
 
-    [nameSaveFile, savePath] = acbeam.utils.filename(cfg, name, options.method, prefix="Spec_", dirpath=dirpath);
+    dx = 0;
+    if isfield(cfg.roi, 'DeltaX') && ~isempty(cfg.roi.DeltaX)
+        dx = cfg.roi.DeltaX;
+    end
+    dy = 0;
+    if isfield(cfg.roi, 'DeltaY') && ~isempty(cfg.roi.DeltaY)
+        dy = cfg.roi.DeltaY;
+    end
+    if abs(dx) < 1e-6, dx = 0; end
+    if abs(dy) < 1e-6, dy = 0; end
+
+    % Suppress pathTooLong warning specifically for spectrum file path
+    % resolutions, because spectrum files are written using atomic save -v7
+    % which safely supports Windows long paths (>= 260 characters).
+    warnState = warning('off', 'acbeam:utils:filename:pathTooLong');
+    cleanupWarn = onCleanup(@() warning(warnState));
+
+    [~, savePath] = acbeam.utils.filename(cfg, name, options.method, ...
+        prefix="Spec_", dirpath=dirpath, tag=options.tag, includeROI=options.includeROI, checkExist=options.load);
 
     % ------------------------------------------------------------------
     % Load previously saved spectrum if requested
     % ------------------------------------------------------------------
     if options.load
-        if ~isfile(savePath)
+        resolvedPath = savePath;
+        if ~isfile(resolvedPath)
+            % Check if a legacy companion file exists without ROI tokens in filename
+            legacyCandidate = acbeam.utils.filename(cfg, name, options.method, ...
+                prefix="Spec_", dirpath=dirpath, includeROI=false, checkExist=true);
+            candPath = fullfile(dirpath, legacyCandidate);
+            if isfile(candPath)
+                % Verify whether the legacy file actually matches the requested ROI
+                try
+                    mf_cand = matfile(candPath);
+                    if isprop(mf_cand, 'roi') || ismember('roi', who(mf_cand))
+                        c_roi = mf_cand.roi;
+                        if isfield(c_roi, 'Rx') && isfield(c_roi, 'Ry') && ...
+                           abs(c_roi.Rx - cfg.roi.Rx) < 1e-4 && abs(c_roi.Ry - cfg.roi.Ry) < 1e-4
+                            offset_match = true;
+                            if isfield(c_roi, 'DeltaX') && isfield(c_roi, 'DeltaY')
+                                if abs(c_roi.DeltaX - dx) >= 1e-4 || abs(c_roi.DeltaY - dy) >= 1e-4
+                                    offset_match = false;
+                                end
+                            end
+                            if offset_match
+                                resolvedPath = candPath;
+                                fprintf('[acbeam.results.spectrum] Loaded legacy spectrum matching requested ROI: %s\n', legacyCandidate);
+                            end
+                        end
+                    end
+                catch
+                end
+            end
+        end
+
+        if ~isfile(resolvedPath)
             error('[acbeam.results.spectrum] Saved spectrum not found: %s\n  Run without load=true first.', savePath);
         end
-        mf   = matfile(savePath);
-        spec = mf.spectrum;
-        freq = mf.frequency;
+
+        fileInfo = dir(resolvedPath);
+        if ~isempty(fileInfo) && fileInfo.bytes == 0
+            delete(resolvedPath);
+            error('[acbeam.results.spectrum] Found corrupt 0-byte spectrum file: %s (deleted). Run without load=true to regenerate.', resolvedPath);
+        end
+
+        try
+            mf   = matfile(resolvedPath);
+            raw_spec = mf.spectrum;
+            freq = mf.frequency;
+        catch ME
+            if isfile(resolvedPath)
+                delete(resolvedPath);
+            end
+            error('[acbeam.results.spectrum] Corrupt or unreadable spectrum file: %s (deleted: %s). Run without load=true to regenerate.', ...
+                resolvedPath, ME.message);
+        end
+
+        % Validate that loaded file matches requested ROI dimensions and offsets
+        if isprop(mf, 'roi') || ismember('roi', who(mf))
+            mf_roi = mf.roi;
+            if isfield(mf_roi, 'Rx') && isfield(mf_roi, 'Ry')
+                if abs(mf_roi.Rx - cfg.roi.Rx) >= 1e-4 || abs(mf_roi.Ry - cfg.roi.Ry) >= 1e-4
+                    error('[acbeam.results.spectrum] Saved spectrum ROI [Rx=%.3f, Ry=%.3f] does not match requested ROI [Rx=%.3f, Ry=%.3f]: %s', ...
+                        mf_roi.Rx, mf_roi.Ry, cfg.roi.Rx, cfg.roi.Ry, resolvedPath);
+                end
+            end
+            if isfield(mf_roi, 'DeltaX') && isfield(mf_roi, 'DeltaY')
+                if abs(mf_roi.DeltaX - dx) >= 1e-4 || abs(mf_roi.DeltaY - dy) >= 1e-4
+                    error('[acbeam.results.spectrum] Saved spectrum ROI offset [DeltaX=%.3f, DeltaY=%.3f] does not match requested ROI offset [DeltaX=%.3f, DeltaY=%.3f]: %s', ...
+                        mf_roi.DeltaX, mf_roi.DeltaY, dx, dy, resolvedPath);
+                end
+            end
+        end
+
+        % Unit conversion matching requested options.todB
+        saved_todB = true;
+        if isprop(mf, 'todB') || ismember('todB', who(mf))
+            saved_todB = logical(mf.todB);
+        end
+
+        Pref2 = (20e-6)^2;
+        if options.todB && ~saved_todB
+            spec = 10 * log10(raw_spec ./ Pref2);
+        elseif ~options.todB && saved_todB
+            spec = Pref2 * 10.^(raw_spec / 10);
+        else
+            spec = raw_spec;
+        end
+
         if nargout == 3
             matFileObj = mf;
         end
@@ -132,8 +231,8 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     % Extents: cfg.roi.Rx × cfg.roi.Ry
     % ------------------------------------------------------------------
     mesh  = mfData.mesh;
-    ref_x = mesh.center(1) + cfg.roi.DeltaX;
-    ref_y = mesh.center(2) + cfg.roi.DeltaY;
+    ref_x = mesh.center(1) + dx;
+    ref_y = mesh.center(2) + dy;
     Rx    = cfg.roi.Rx;
     Ry    = cfg.roi.Ry;
 
@@ -143,9 +242,18 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     roi        = struct();
     roi.Rx     = Rx;
     roi.Ry     = Ry;
+    roi.DeltaX = dx;
+    roi.DeltaY = dy;
     roi.center = [ref_x, ref_y];
     roi.Xpos   = roi_x;
     roi.Ypos   = roi_y;
+    if options.tag ~= ""
+        roi.tag = options.tag;
+    elseif isfield(cfg.roi, 'tag') && string(cfg.roi.tag) ~= ""
+        roi.tag = string(cfg.roi.tag);
+    else
+        roi.tag = "";
+    end
 
     % ------------------------------------------------------------------
     % Load ROI slice from matfile — avoids reading full array
@@ -209,24 +317,33 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 
     % ------------------------------------------------------------------
     % Save spectrum to companion file
+    % Use standard save with -v7 format instead of matfile('Writable', true)
+    % because MATLAB's HDF5 library fails on Windows when path length >= 260
+    % characters, creating 0-byte corrupt files. MAT-file v7 safely supports
+    % extended path lengths and can be read by both load() and matfile().
     % ------------------------------------------------------------------
-    if isfile(savePath)
-        delete(savePath);
+
+
+    specStruct = struct();
+    specStruct.spectrum    = spec;
+    specStruct.frequency   = freq;
+    specStruct.mesh        = mesh;
+    specStruct.roi         = roi;
+    specStruct.z           = cfg.mesh.z;
+    specStruct.PSFNormVec  = PSFnorm;
+    specStruct.PSFNormBool = cfg.proc.PSFNorm;
+    specStruct.todB        = options.todB;
+    specStruct.method      = options.method;
+    if options.tag ~= ""
+        specStruct.tag     = options.tag;
+    elseif isfield(cfg.roi, 'tag') && string(cfg.roi.tag) ~= ""
+        specStruct.tag     = string(cfg.roi.tag);
     end
 
-    mfSpec             = matfile(savePath, 'Writable', true);
-    mfSpec.spectrum    = spec;
-    mfSpec.frequency   = freq;
-    mfSpec.mesh        = mesh;
-    mfSpec.roi         = roi;
-    mfSpec.z           = cfg.mesh.z;
-    mfSpec.PSFNormVec  = PSFnorm;
-    mfSpec.PSFNormBool = cfg.proc.PSFNorm;
-    mfSpec.todB        = options.todB;
-    mfSpec.method      = options.method;
+    save(savePath, '-struct', 'specStruct', '-v7');
 
     if nargout == 3
-        matFileObj = mfSpec;
+        matFileObj = matfile(savePath);
     end
 
 end

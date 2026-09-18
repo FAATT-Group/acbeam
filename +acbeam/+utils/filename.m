@@ -60,11 +60,35 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
         options.style      (1,1) string  = ""
         options.prefix     (1,1) string  = ""
         options.checkExist (1,1) logical = true
+        options.includeROI = []
+        options.tag        (1,1) string  = ""
     end
 
     arguments (Output)
         nameFile (1,1) string
         fullPath (1,1) string
+    end
+
+    % ------------------------------------------------------------------
+    % 0. Resolve ROI and Tag options
+    % ------------------------------------------------------------------
+    prefixIn = string(options.prefix);
+    if isempty(options.includeROI)
+        includeROI = startsWith(prefixIn, ["Spec", "Spectrum"]);
+    else
+        includeROI = logical(options.includeROI);
+    end
+
+    tagStr = "";
+    if options.tag ~= ""
+        tagStr = strtrim(options.tag);
+    elseif isfield(cfg.roi, 'tag') && string(cfg.roi.tag) ~= ""
+        tagStr = strtrim(string(cfg.roi.tag));
+    elseif isfield(cfg.roi, 'name') && string(cfg.roi.name) ~= ""
+        tagStr = strtrim(string(cfg.roi.name));
+    end
+    if tagStr ~= ""
+        tagStr = regexprep(tagStr, '[^\w\-]', '_');
     end
 
     % ------------------------------------------------------------------
@@ -85,13 +109,13 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
     C_str  = sprintf('C%.2f_%.2f', cfg.mesh.Cx, cfg.mesh.Cy);
     z_str  = sprintf('z%.3f', cfg.mesh.z);
 
-    compactStem = sprintf('%s_%s_%s_%s_%s_%s_%s', ...
+    baseCompactStem = sprintf('%s_%s_%s_%s_%s_%s_%s', ...
         method, fs_str, ov_str, L_str, d_str, C_str, z_str);
 
     % ------------------------------------------------------------------
     % 2. Build verbose stem (legacy descriptive format)
     % ------------------------------------------------------------------
-    verboseStem = sprintf(['%s_%dHz_Overlap_%.2f_' ...
+    baseVerboseStem = sprintf(['%s_%dHz_Overlap_%.2f_' ...
                            'Lxy_%.3f_%.3fm_dxy_%.3f_%.3fm_' ...
                            'Cxy_%.3f_%.3f_z_%.3fm'], ...
                            method, ...
@@ -102,10 +126,42 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
                            cfg.mesh.Cx,   cfg.mesh.Cy, ...
                            cfg.mesh.z);
 
+    if includeROI
+        dx = 0;
+        if isfield(cfg.roi, 'DeltaX') && ~isempty(cfg.roi.DeltaX)
+            dx = cfg.roi.DeltaX;
+        end
+        dy = 0;
+        if isfield(cfg.roi, 'DeltaY') && ~isempty(cfg.roi.DeltaY)
+            dy = cfg.roi.DeltaY;
+        end
+        if abs(dx) < 1e-6, dx = 0; end
+        if abs(dy) < 1e-6, dy = 0; end
+
+        R_str = sprintf('R%.3f_%.3f', cfg.roi.Rx, cfg.roi.Ry);
+        if abs(round(dx * 100) - dx * 100) < 1e-4 && abs(round(dy * 100) - dy * 100) < 1e-4
+            dC_str = sprintf('dC%.2f_%.2f', dx, dy);
+        else
+            dC_str = sprintf('dC%.3f_%.3f', dx, dy);
+        end
+
+        if tagStr ~= ""
+            compactStem = sprintf('%s_%s_%s_%s', baseCompactStem, tagStr, R_str, dC_str);
+            verboseStem = sprintf('%s_%s_Rxy_%.3f_%.3fm_dCxy_%.3f_%.3fm', ...
+                baseVerboseStem, tagStr, cfg.roi.Rx, cfg.roi.Ry, dx, dy);
+        else
+            compactStem = sprintf('%s_%s_%s', baseCompactStem, R_str, dC_str);
+            verboseStem = sprintf('%s_Rxy_%.3f_%.3fm_dCxy_%.3f_%.3fm', ...
+                baseVerboseStem, cfg.roi.Rx, cfg.roi.Ry, dx, dy);
+        end
+    else
+        compactStem = baseCompactStem;
+        verboseStem = baseVerboseStem;
+    end
+
     % ------------------------------------------------------------------
     % 3. Prefix resolution for compact vs verbose
     % ------------------------------------------------------------------
-    prefixIn = string(options.prefix);
     if prefixIn == "Spectrum_"
         prefixCompact = "Spec_";
         prefixVerbose = "Spectrum_";
