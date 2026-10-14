@@ -178,18 +178,6 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
     CSM = acbeam.csm.load(run_file, cfg, 'k', -1);   % [M x M x Nf]
 
     % ------------------------------------------------------------------
-    % Steering vector — [M x Ngrid x Nf]
-    % Computed on GPU if enabled (handled inside monopole)
-    % ------------------------------------------------------------------
-    H = acbeam.steering.monopole(array, mesh, cfg, normalized=true);
-
-    w = warning('query', 'last');
-    if ~isempty(w)
-        id = w.identifier;
-        warning('off', id);
-    end
-
-    % ------------------------------------------------------------------
     % PSF computation
     % ------------------------------------------------------------------
     if isequal(options.startFrom, 'firstFreq')
@@ -254,84 +242,88 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
             mf.mesh     = mesh;
             mf.z        = cfg.mesh.z;
             mf.PSF      = gather(PSF);
-            mf.latestFreqIdx = k0;
+            mf.latestFreqIdx = 0;
         case 'latestFreq'
-            k0 = mf.latestFreqIdx;
+            saved_idx = mf.latestFreqIdx;
+            % If an older run initialized latestFreqIdx=1 on firstFreq before writing:
+            if saved_idx == 1 && options.saveBatch > 1 && Nf > 1
+                saved_idx = 0;
+            end
+            k0 = saved_idx + 1;
+            if k0 > Nf
+                fprintf('[acbeam.algorithms.cbf] All %d frequencies already computed. Nothing to do.\n', Nf);
+                return;
+            end
         otherwise
             error('acbeam:algorithms:cbf:unknownStartFrom', ...
                 'Unknown startFrom option: %s', options.startFrom);
     end
 
     % batch accumulator — flushed to disk every saveBatch frequencies
-    batch       = options.saveBatch;
-    b_batch     = zeros(Ny, Nx, batch, 'single');
-    batch_start = 1;
+    batchFreq = options.saveBatch;
 
     % ------------------------------------------------------------------
     % Beamforming loop — no if-statements inside
     % ------------------------------------------------------------------
-    fprintf('[acbeam.algorithms.cbf] Starting CBF loop (%d frequencies, batch=%d)...\n', Nf, batch);
+    if k0 > 1
+        fprintf('[acbeam.algorithms.cbf] Resuming CBF loop from frequency %d/%d (batch=%d)...\n', k0, Nf, batchFreq);
+    else
+        fprintf('[acbeam.algorithms.cbf] Starting CBF loop (%d frequencies, batch=%d)...\n', Nf, batchFreq);
+    end
     t0 = tic;
 
     if ~use_gpu
         % ------------------------------------------------------------------
-        % CPU loop - Use batch buffer to accumulate results
+        % CPU loop - Process vectorized by each frequency batch
         % ------------------------------------------------------------------
-        for k = k0:Nf
-            % load and optionally process CSM slice
-            CSM_k = CSM.CSM(:, :, k);                                      % [M x M]
+        for kb = k0:batchFreq:Nf
+            k_end = min(kb + batchFreq - 1, Nf);
 
-            % steering vector for this frequency (evaluated before diagonal removal if CW enabled)
-            H_k = H(:, :, k);
-            H_k = apply_cw(CSM_k, H_k);                                   % [M x Ngrid]
+            % load and optionally process CSM slice
+            CSM_k = CSM.CSM(:, :, kb:k_end);                               % [M x M x batchFreq]
+
+            % steering vector for this frequency batch (evaluated before diagonal removal if CW enabled)
+            H_k = acbeam.steering.monopole(array, mesh, cfg, frequency=fvec(kb:k_end), normalized=true, verbose=false);
+            H_k = apply_cw(CSM_k, H_k);                                    % [M x Ngrid x batchFreq]
 
             % process CSM: diagonal removal and HardWall discount
             CSM_k = apply_dr(CSM_k) .* DC;                                 % Apply Diag Remove and Discount
 
             % CBF: b(n,k) = h_k^H * CSM_k * h_k
-            CH  = CSM_k * H_k;                                            % [M x Ngrid]
-            b_k = sum(conj(H_k) .* CH, 1).';                              % [Ngrid x 1]
+            CH  = pagemtimes(CSM_k, H_k);                                  % [M x Ngrid x batchFreq]
+            b_k = sum(conj(H_k) .* CH, 1);                                 % [1 x Ngrid x batchFreq]
 
-            % accumulate into batch buffer
-            batch_idx = mod(k - 1, batch) + 1;
-            b_batch(:, :, batch_idx) = reshape(b_k, Ny, Nx);
+            b_k = reshape(b_k, Ny, Nx, []);
 
-            % flush batch to disk when full or at last frequency
-            if batch_idx == batch || k == Nf
-                k_start = batch_start;
-                k_end   = k;
-                n_write = k_end - k_start + 1;
-                if Nf == 1
-                    mf.b(:, :) = b_batch(:, :, 1);
-                else
-                    mf.b(:, :, k_start:k_end) = b_batch(:, :, 1:n_write);
-                end
-                batch_start = k + 1;
-                mf.latestFreqIdx = k_end;
-                fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', k_start, k_end, Nf);
+            % Flush batch to disk
+            if Nf == 1
+                mf.b(:, :) = b_k;
+            else
+                mf.b(:, :, kb:k_end) = b_k;
             end
+            mf.latestFreqIdx = k_end;
+            fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', kb, k_end, Nf);
         end
     else
         % ------------------------------------------------------------------
         % GPU loop - Process vectorized by each frequency batch
         % ------------------------------------------------------------------
-        batchFreq = options.saveBatch;
         for kb = k0:batchFreq:Nf
             k_end = min(kb + batchFreq - 1, Nf);
 
             % load and optionally process CSM slice
-            CSM_k = acbeam.utils.to_device(CSM.CSM(:, :, kb:k_end), cfg); % [M x M x batchFreq]
+            CSM_k = acbeam.utils.to_device(CSM.CSM(:, :, kb:k_end), cfg);  % [M x M x batchFreq]
 
             % steering vector for this frequency batch (evaluated before diagonal removal if CW enabled)
-            H_k = H(:, :, kb:k_end);
-            H_k = apply_cw(CSM_k, H_k);                                   % [M x Ngrid x batchFreq]
+            H_k = acbeam.steering.monopole(array, mesh, cfg, frequency=fvec(kb:k_end), normalized=true, verbose=false);
+            H_k = apply_cw(CSM_k, H_k);                                    % [M x Ngrid x batchFreq]
 
             % process CSM: diagonal removal and HardWall discount
-            CSM_k = apply_dr(CSM_k) .* DC;                                % Apply Diag Remove and Discount
+            CSM_k = apply_dr(CSM_k) .* DC;                                 % Apply Diag Remove and Discount
 
             % CBF: b(n,k) = h_k^H * CSM_k * h_k
-            CH  = pagemtimes(CSM_k, H_k);                                 % [M x Ngrid x batchFreq]
-            b_k = sum(conj(H_k) .* CH, 1);                                % [1 x Ngrid x batchFreq]
+            CH  = pagemtimes(CSM_k, H_k);                                  % [M x Ngrid x batchFreq]
+            b_k = sum(conj(H_k) .* CH, 1);                                 % [1 x Ngrid x batchFreq]
 
             b_k = reshape(b_k, Ny, Nx, []);
 

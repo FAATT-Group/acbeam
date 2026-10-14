@@ -4,6 +4,8 @@ function h = monopole(array, mesh, cfg, options)
 % USAGE
 %   h = acbeam.steering.monopole(array, mesh, cfg)
 %   h = acbeam.steering.monopole(array, mesh, cfg, normalized=false)
+%   h = acbeam.steering.monopole(array, mesh, cfg, frequency=fvec)
+%   h = acbeam.steering.monopole(array, mesh, cfg, frequency=fvec, normalized=true)
 %
 % DESCRIPTION
 %   Computes the normalized steering vector h [M x Ngrid x Nf] for each
@@ -31,6 +33,9 @@ function h = monopole(array, mesh, cfg, options)
 %
 %     h(n,f) = g(n,f) / sqrt( sum_m sum_m' |g_m| |g_m'| )
 %
+%   If options.frequency is provided, h is evaluated only for that subset
+%   of frequencies, drastically reducing memory usage when batching.
+%
 % INPUT
 %   array   (:,3) double        microphone positions [x y z]             [m]
 %                               shape: [M x 3]
@@ -47,6 +52,8 @@ function h = monopole(array, mesh, cfg, options)
 %
 % OPTIONS (name-value)
 %   normalized logical          apply normalization (default = true)
+%   frequency  double           frequency vector [Hz] (default = cfg.freqVector)
+%   verbose    logical          display info messages (default = true)
 %
 % OUTPUT
 %   h   [M x Ngrid x Nf]   normalized steering vector (complex)
@@ -84,6 +91,8 @@ function h = monopole(array, mesh, cfg, options)
         mesh  struct
         cfg   (1,1) acbeam.config
         options.normalized logical = true
+        options.frequency double = []
+        options.verbose logical = true
     end
 
     arguments (Output)
@@ -97,7 +106,11 @@ function h = monopole(array, mesh, cfg, options)
     z         = cfg.mesh.z;        % array-to-scan-plane distance        [m]
     c         = cfg.physics.c;     % speed of sound                      [m/s]
     Ma        = cfg.physics.Mach;  % freestream Mach number              [—]
-    frequency = cfg.freqVector;    % [1 x Nf]                            [Hz]
+    if isempty(options.frequency)
+        frequency = cfg.freqVector;    % [1 x Nf]                            [Hz]
+    else
+        frequency = options.frequency;
+    end
     Nf        = numel(frequency);
 
     % Flatten grid — [Ngrid x 3]
@@ -116,10 +129,14 @@ function h = monopole(array, mesh, cfg, options)
             grid_points = gpuArray(grid_points);
             array       = gpuArray(array);
             frequency   = gpuArray(frequency);
-            fprintf('[acbeam.steering.monopole] Running on GPU (device %d).\n', cfg.compute.gpu_device);
+            if options.verbose
+                fprintf('[acbeam.steering.monopole] Running on GPU (device %d).\n', cfg.compute.gpu_device);
+            end
         catch ME
             if cfg.compute.fallback_cpu
-                warning('[acbeam.steering.monopole] GPU unavailable: %s. Falling back to CPU.', ME.message);
+                if options.verbose
+                    warning('[acbeam.steering.monopole] GPU unavailable: %s. Falling back to CPU.', ME.message);
+                end
                 cfg.compute.use_gpu = false;
             else
                 rethrow(ME);
