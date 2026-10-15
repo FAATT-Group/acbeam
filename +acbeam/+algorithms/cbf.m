@@ -143,13 +143,22 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 
     [nameCBF, save_path] = acbeam.utils.filename(cfg, name, 'CBF', dirpath=dirpathCBF);
 
-    % Safeguard against corrupted 0-byte files from previous aborted runs
+    % Safeguard against corrupted or incomplete files from previous aborted runs
     if exist(save_path, "file")
         fileInfo = dir(save_path);
         if ~isempty(fileInfo) && fileInfo.bytes == 0
             warning('[acbeam.algorithms.cbf] Found empty (0-byte) file at: %s. Removing corrupt file.', save_path);
             delete(save_path);
             options.startFrom = 'firstFreq';
+        elseif isequal(options.startFrom, 'latestFreq')
+            try
+                test_mf = matfile(save_path);
+                idx_check = test_mf.latestFreqIdx; %#ok<NASGU>
+            catch
+                warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected without latestFreqIdx: %s. Removing and recomputing.', save_path);
+                delete(save_path);
+                options.startFrom = 'firstFreq';
+            end
         end
     end
 
