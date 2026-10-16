@@ -251,6 +251,7 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
             mf.mesh     = mesh;
             mf.z        = cfg.mesh.z;
             mf.PSF      = gather(PSF);
+            clear PSF;
             mf.latestFreqIdx = 0;
         case 'latestFreq'
             saved_idx = mf.latestFreqIdx;
