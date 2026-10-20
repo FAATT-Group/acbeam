@@ -63,6 +63,12 @@ fvec = freqVector(:).'; % Ensure row vector [1 x Nf]
 Nf = numel(fvec);
 J = options.numSources;
 
+assert(all(fvec >= 0) && all(isfinite(fvec)), ...
+    '[acbeam.synthetic.line] freqVector must contain non-negative, finite frequencies.');
+assert(isscalar(options.amplitude) || numel(options.amplitude) == Nf, ...
+    '[acbeam.synthetic.line] options.amplitude must be a scalar or a vector with length matching freqVector (%d elements). Got %d elements.', ...
+    Nf, numel(options.amplitude));
+
 % =========================================================================
 % PASSO 1: Discretizar a linha de fontes no espaço 3D (r_oj [J x 3])
 % =========================================================================

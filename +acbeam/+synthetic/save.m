@@ -13,11 +13,12 @@ function save_path = save(target_path, CSM, cfg)
 %       cfg         - Configuration struct
 
 arguments
-    target_path (1, :) char
+    target_path (1, :) {mustBeTextScalar}
     CSM (:, :, :) double
     cfg (1, 1)
 end
 
+target_path = char(target_path);
 [filepath, name, ~] = fileparts(target_path);
 if filepath == ""
     filepath = pwd;
@@ -30,6 +31,22 @@ end
 csm_file_name = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
     round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
 save_path = fullfile(csm_folder, csm_file_name);
+
+% Safeguard against corrupted empty (0-byte) files from aborted runs
+if exist(save_path, "file")
+    info = dir(save_path);
+    if ~isempty(info) && info.bytes == 0
+        warning('[acbeam.synthetic.save] Found empty (0-byte) file at: %s. Removing corrupt file.', save_path);
+        delete(save_path);
+    end
+end
+
+% Validate dimension consistency between CSM and cfg.freqVector
+Nf_csm = size(CSM, 3);
+Nf_cfg = numel(cfg.freqVector);
+assert(Nf_csm == Nf_cfg, ...
+    '[acbeam.synthetic.save] Dimension mismatch: CSM has %d frequency slices, but cfg.freqVector has %d frequencies.', ...
+    Nf_csm, Nf_cfg);
 
 fprintf('[acbeam.synthetic.save] Saving synthetic CSM to: %s\n', save_path);
 matObj = matfile(save_path, 'Writable', true);
