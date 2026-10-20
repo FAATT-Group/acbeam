@@ -153,8 +153,15 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
         elseif isequal(options.startFrom, 'latestFreq')
             try
                 test_mf = matfile(save_path);
-                idx_check = test_mf.latestFreqIdx; %#ok<NASGU>
+                idx_check = test_mf.latestFreqIdx;
+                clear test_mf;
+                if idx_check >= numel(cfg.freqVector)
+                    fprintf('[acbeam.algorithms.cbf] All %d frequencies already computed. Skipping %s.\n', ...
+                        numel(cfg.freqVector), nameCBF);
+                    return;
+                end
             catch
+                clear test_mf;
                 warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected without latestFreqIdx: %s. Removing and recomputing.', save_path);
                 delete(save_path);
                 options.startFrom = 'firstFreq';
