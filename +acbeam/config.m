@@ -64,15 +64,16 @@ classdef config
         % Frequency definition
         % ------------------------------------------------------------------
         freq = struct(...
-            'SampleRate',   51200,   ... % acquisition sample rate              [Hz]
-            'nfft',         16384,   ... % FFT block size
-            ...                          % fResolution = SampleRate/nfft        [Hz]
-            ...                          % use powers of 2: 4096,8192,16384,32768
-            'BlockOverlap', 0.75,    ... % block overlap fraction               [0–1]
-            'DataFraction', 1.0,     ... % fraction of total acquisition time   [0–1]
-            'fRange',       [0 Inf], ... % frequency range to retain            [Hz]
-            ...                          % Inf = Nyquist — applied BEFORE CSM
-            'window',       'hanning'   ... % spectral window function
+            'SampleRate',       51200,   ... % acquisition sample rate              [Hz]
+            'nfft',             16384,   ... % FFT block size
+            ...                              % fResolution = SampleRate/nfft        [Hz]
+            ...                              % use powers of 2: 4096,8192,16384,32768
+            'BlockOverlap',     0.75,    ... % block overlap fraction               [0–1]
+            'DataFraction',     1.0,     ... % fraction of total acquisition time   [0–1]
+            'fRange',           [0 Inf], ... % frequency range to retain            [Hz]
+            ...                              % Inf = Nyquist — applied BEFORE CSM
+            'window',           'hanning', ... % spectral window function
+            'customFreqVector', []       ... % custom arbitrary frequency vector    [Hz]
             )                            % options: 'hann','hamming','rectwin'
 
         % ------------------------------------------------------------------
@@ -211,20 +212,33 @@ classdef config
 
         function fres = get.freqResolution(obj)
         % FREQRESOLUTION  Frequency bin width [Hz].
-        %   Computed as SampleRate / nfft.
+        %   Computed as SampleRate / nfft (or mean spacing if customFreqVector is provided).
         %   Example: SampleRate=51200, nfft=16384 → fres = 3.125 Hz
+            if isfield(obj.freq, 'customFreqVector') && ~isempty(obj.freq.customFreqVector)
+                if numel(obj.freq.customFreqVector) > 1
+                    fres = mean(diff(obj.freq.customFreqVector));
+                else
+                    fres = NaN;
+                end
+                return;
+            end
             fres = obj.freq.SampleRate / obj.freq.nfft;
         end
 
 
         function fvec = get.freqVector(obj)
         % FREQVECTOR  One-sided frequency vector filtered by fRange [Hz].
-        %   Builds the full vector from DC to Nyquist, then retains only
-        %   bins within [fRange(1), fRange(2)]. Ready for CSM computation.
+        %   If customFreqVector is specified, returns it directly as a row vector.
+        %   Otherwise, builds the full vector from DC to Nyquist filtered by fRange.
         %
         %   Example:
         %     cfg.freq.fRange = [500 8000];
         %     cfg.freqVector  % → [500, 503.125, ..., 8000] Hz
+
+            if isfield(obj.freq, 'customFreqVector') && ~isempty(obj.freq.customFreqVector)
+                fvec = obj.freq.customFreqVector(:).';
+                return;
+            end
 
             fs   = obj.freq.SampleRate;
             nfft = obj.freq.nfft;
@@ -318,12 +332,19 @@ classdef config
             fprintf('    Mach           = %.4f\n',             cfg.physics.Mach);
             fprintf('    U              = %.2f m/s\n',         cfg.physics.U);
             fprintf('  Frequency\n');
-            fprintf('    SampleRate     = %d Hz\n',            fs);
-            fprintf('    nfft           = %d\n',               cfg.freq.nfft);
-            fprintf('    fResolution    = %.4f Hz\n',          cfg.freqResolution);
-            fprintf('    fRange         = [%.1f  %.1f] Hz\n',  cfg.freq.fRange(1), fmax);
-            fprintf('    BlockOverlap   = %.2f\n',              cfg.freq.BlockOverlap);
-            fprintf('    window         = %s\n',               cfg.freq.window);
+            if isfield(cfg.freq, 'customFreqVector') && ~isempty(cfg.freq.customFreqVector)
+                fprintf('    Type           = Custom (%d bins: %.1f to %.1f Hz)\n', ...
+                    numel(cfg.freq.customFreqVector), min(cfg.freq.customFreqVector), max(cfg.freq.customFreqVector));
+                fprintf('    SampleRate     = %d Hz\n',            fs);
+                fprintf('    BlockOverlap   = %.2f\n',             cfg.freq.BlockOverlap);
+            else
+                fprintf('    SampleRate     = %d Hz\n',            fs);
+                fprintf('    nfft           = %d\n',               cfg.freq.nfft);
+                fprintf('    fResolution    = %.4f Hz\n',          cfg.freqResolution);
+                fprintf('    fRange         = [%.1f  %.1f] Hz\n',  cfg.freq.fRange(1), fmax);
+                fprintf('    BlockOverlap   = %.2f\n',             cfg.freq.BlockOverlap);
+            end
+            fprintf('    window         = %s\n',                   cfg.freq.window);
             fprintf('  Mesh\n');
             fprintf('    Lx x Ly        = %.3f x %.3f m\n',   cfg.mesh.Lx, cfg.mesh.Ly);
             fprintf('    Cx x Cy        = %.3f x %.3f m\n',   cfg.mesh.Cx, cfg.mesh.Cy);
@@ -363,6 +384,11 @@ classdef config
         end
 
         function check_freq_(f)
+            if isfield(f, 'customFreqVector') && ~isempty(f.customFreqVector)
+                assert(isnumeric(f.customFreqVector) && isvector(f.customFreqVector) && all(f.customFreqVector >= 0), ...
+                    '[acbeam.config] freq.customFreqVector must be a non-negative numeric vector.');
+                return;
+            end
             assert(isnumeric(f.SampleRate) && isscalar(f.SampleRate) && f.SampleRate > 0, ...
                 '[acbeam.config] freq.SampleRate must be a positive scalar. Got: %g', f.SampleRate);
             assert(isnumeric(f.nfft) && isscalar(f.nfft) && f.nfft > 0 && mod(f.nfft,1) == 0, ...

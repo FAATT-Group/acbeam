@@ -38,5 +38,6 @@ matObj.nfft = cfg.freq.nfft;
 matObj.fRange = cfg.freq.fRange;
 matObj.SampleRate = cfg.freq.SampleRate;
 matObj.BlockOverlap = cfg.freq.BlockOverlap;
+matObj.fvec = cfg.freqVector;
 
 end
