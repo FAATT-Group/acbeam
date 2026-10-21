@@ -187,7 +187,19 @@ fprintf('  [PASS] Single frequency (Nf=1) synthetic line verified.\n');
 [CSM_coh, ref_coh, ~] = acbeam.synthetic.line(array, start_pt, end_pt, fvec, coherence="coherent");
 assert(isequal(size(CSM_coh), [M, M, Nf]), '[FAIL] Coherent CSM size mismatch.');
 assert(~isequal(CSM_coh, CSM), '[FAIL] Coherent and incoherent CSMs should differ.');
-fprintf('  [PASS] Coherent line source execution verified.\n\n');
+fprintf('  [PASS] Coherent line source execution verified.\n');
+
+% 2.7 Discretization invariance (J=500 vs J=2000)
+[CSM_j1, ref_j1] = acbeam.synthetic.line(array, start_pt, end_pt, fvec, numSources=500);
+[CSM_j2, ref_j2] = acbeam.synthetic.line(array, start_pt, end_pt, fvec, numSources=2000);
+assert(max(abs(ref_j1 - ref_j2)) < 1e-12, '[FAIL] refSpec must be invariant to numSources.');
+expected_unit_dB = 10 * log10( 1.0 / (20e-6)^2 );
+assert(max(abs(ref_j1 - expected_unit_dB)) < 1e-10, '[FAIL] refSpec unit amplitude level incorrect.');
+pwr_j1 = mean(abs(CSM_j1(1, 1, :)));
+pwr_j2 = mean(abs(CSM_j2(1, 1, :)));
+rel_diff_pwr = abs(pwr_j1 - pwr_j2) / pwr_j2;
+assert(rel_diff_pwr < 0.05, '[FAIL] CSM power did not converge across numSources.');
+fprintf('  [PASS] Discretization invariance (refSpec and power convergence across J) verified.\n\n');
 
 
 %% ========================================================================

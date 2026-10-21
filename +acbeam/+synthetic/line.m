@@ -17,7 +17,10 @@ function [CSM, refSpec, fvec] = line(array, startPoint, endPoint, freqVector, op
 %   Name-Value Options:
 %       numSources   - Number of discretized point sources (default: 10000)
 %       coherence    - "incoherent" (broadband turbulence) or "coherent" (tonal) (default: "incoherent")
-%       amplitude    - Source spectral amplitude S_j(f) in Pa (default: 1.0)
+%       amplitude    - Total source spectral amplitude S_total(f) in Pa (default: 1.0).
+%                      Discretized monopoles are normalized by 1/sqrt(J) (incoherent)
+%                      or 1/J (coherent) so that total integrated source power
+%                      is invariant to discretization density J.
 %       speedOfSound - Speed of sound in m/s (default: 343.0)
 %       use_gpu      - Enable GPU acceleration via gpuArray (default: false)
 %       gather       - Return CSM to host memory if using GPU (default: true)
@@ -105,12 +108,21 @@ end
 
 is_incoherent = (options.coherence == "incoherent");
 
+% Normalization factor ensuring discretization-invariance:
+%   Incoherent: S_j = S_total / sqrt(J)  --> sum_j |S_j|^2 = |S_total|^2
+%   Coherent:   S_j = S_total / J        --> |sum_j S_j|^2 = |S_total|^2
+if is_incoherent
+    normFactor = 1 / sqrt(J);
+else
+    normFactor = 1 / J;
+end
+
 for k = 1:Nf
     f = fvec(k);
     if isscalar(options.amplitude)
-        Sk = options.amplitude;
+        Sk = options.amplitude * normFactor;
     else
-        Sk = options.amplitude(k);
+        Sk = options.amplitude(k) * normFactor;
     end
     
     % Matriz de pressão complexa: [J x M]
@@ -132,8 +144,11 @@ end
 
 % =========================================================================
 % PASSO 5: Calcular o Espectro Teórico de Referência (Ground-Truth)
-%   refSpec [1 x Nf] = 10 * log10( sum_j |S_j(f)|^2 / p_ref^2 ) em [dB/Hz]
+%   refSpec [1 x Nf] = 10 * log10( |S_total(f)|^2 / p_ref^2 ) em [dB/Hz]
 %   onde p_ref = 20e-6 Pa
+%   A potência total integrada é independente da discretização J:
+%     Incoerente: sum_j |S_total / sqrt(J)|^2 = J * (|S_total|^2 / J) = |S_total|^2
+%     Coerente:   |sum_j S_total / J|^2 = |J * (S_total / J)|^2 = |S_total|^2
 % =========================================================================
 p_ref = 20e-6;
 
@@ -143,12 +158,6 @@ else
     Sk2 = abs(options.amplitude(:).').^2;
 end
 
-if is_incoherent
-    % Incoerente: soma das potências individuais das J fontes
-    refSpec = 10 * log10( (J .* Sk2) / (p_ref^2) );
-else
-    % Coerente: soma coerente (em fase) na distância de referência
-    refSpec = 10 * log10( ((J^2) .* Sk2) / (p_ref^2) );
-end
+refSpec = 10 * log10( Sk2 / (p_ref^2) );
 
 end

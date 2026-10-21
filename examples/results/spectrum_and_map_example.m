@@ -108,7 +108,7 @@ semilogx(freq, spec_dB, 'b-', 'LineWidth', 1.8, 'DisplayName', 'Integrated CBF S
 hold on;
 
 if has_ground_truth
-    ref_dB = 10 * log10(refSpec / (4e-10)); % dB ref 20 uPa
+    ref_dB = refSpec; % refSpec is already in dB ref 20 uPa
     semilogx(freq, ref_dB, 'r--', 'LineWidth', 1.5, 'DisplayName', 'Ground Truth PSD (refSpec)');
 end
 
