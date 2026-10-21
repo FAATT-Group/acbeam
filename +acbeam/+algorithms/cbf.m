@@ -149,8 +149,11 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
         fileInfo = dir(save_path);
         if ~isempty(fileInfo) && fileInfo.bytes == 0
             warning('[acbeam.algorithms.cbf] Found empty (0-byte) file at: %s. Removing corrupt file.', save_path);
-            delete(save_path);
+            try, delete(save_path); catch, end
             options.startFrom = 'firstFreq';
+        elseif isequal(options.startFrom, 'firstFreq')
+            % Starting fresh: remove any previous file to guarantee clean HDF5 allocation
+            try, delete(save_path); catch, end
         elseif isequal(options.startFrom, 'latestFreq')
             try
                 test_mf = matfile(save_path, 'Writable', true);
@@ -158,7 +161,7 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
                 if idx_check <= 0
                     clear test_mf;
                     warning('[acbeam.algorithms.cbf] Incomplete file with latestFreqIdx <= 0: %s. Removing and recomputing.', save_path);
-                    delete(save_path);
+                    try, delete(save_path); catch, end
                     options.startFrom = 'firstFreq';
                 elseif idx_check >= numel(cfg.freqVector)
                     clear test_mf;
@@ -170,10 +173,10 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
                     test_b = test_mf.b(1, 1, idx_check); %#ok<NASGU>
                     clear test_mf test_b;
                 end
-            catch
+            catch ME
                 clear test_mf;
-                warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected: %s. Removing and recomputing.', save_path);
-                delete(save_path);
+                warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected (%s): %s. Removing and recomputing.', ME.message, save_path);
+                try, delete(save_path); catch, end
                 options.startFrom = 'firstFreq';
             end
         end
