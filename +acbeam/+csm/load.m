@@ -64,18 +64,37 @@ function CSM = load(run_file, cfg, options)
     % ------------------------------------------------------------------
     % Resolve CSM file path (mirrors naming convention in build.m)
     % ------------------------------------------------------------------
-    if isfile(run_file) && endsWith(run_file, '.mat', 'IgnoreCase', true)
-        csm_path = char(run_file);
+    [filepath, name, ~] = fileparts(run_file);
+    if filepath == ""
+        dirpath = fullfile(pwd, name);
     else
-        [filepath, name, ~] = fileparts(run_file);
-        if filepath == ""
-            dirpath = fullfile(pwd, name);
+        dirpath = fullfile(filepath, name);
+    end
+    nameCSM  = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
+                       round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
+    csm_path = fullfile(dirpath, nameCSM);
+
+    % Fallback 1: if run_file is already a direct path to a CSM .mat file
+    if ~isfile(csm_path) && isfile(run_file) && endsWith(run_file, '.mat', 'IgnoreCase', true)
+        if startsWith(name, 'CSM_', 'IgnoreCase', true)
+            csm_path = char(run_file);
         else
-            dirpath = fullfile(filepath, name);
+            vars = who('-file', run_file);
+            if ismember('CSM', vars)
+                csm_path = char(run_file);
+            end
         end
-        nameCSM  = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
-                           round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
-        csm_path = fullfile(dirpath, nameCSM);
+    end
+
+    % Fallback 2: if exact csm_path does not exist, search dirpath for any matching CSM file
+    if ~isfile(csm_path) && isfolder(dirpath)
+        items = dir(fullfile(dirpath, sprintf('CSM_*_%s.mat', name)));
+        if isempty(items)
+            items = dir(fullfile(dirpath, 'CSM_*.mat'));
+        end
+        if ~isempty(items)
+            csm_path = fullfile(dirpath, items(1).name);
+        end
     end
 
     if ~isfile(csm_path)
