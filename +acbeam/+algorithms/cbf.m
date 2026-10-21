@@ -153,17 +153,26 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
             options.startFrom = 'firstFreq';
         elseif isequal(options.startFrom, 'latestFreq')
             try
-                test_mf = matfile(save_path);
+                test_mf = matfile(save_path, 'Writable', true);
                 idx_check = test_mf.latestFreqIdx;
-                clear test_mf;
-                if idx_check >= numel(cfg.freqVector)
+                if idx_check <= 0
+                    clear test_mf;
+                    warning('[acbeam.algorithms.cbf] Incomplete file with latestFreqIdx <= 0: %s. Removing and recomputing.', save_path);
+                    delete(save_path);
+                    options.startFrom = 'firstFreq';
+                elseif idx_check >= numel(cfg.freqVector)
+                    clear test_mf;
                     fprintf('[acbeam.algorithms.cbf] All %d frequencies already computed. Skipping %s.\n', ...
                         numel(cfg.freqVector), nameCBF);
                     return;
+                else
+                    % Verify the dataset chunk up to latestFreqIdx is readable and intact
+                    test_b = test_mf.b(1, 1, idx_check); %#ok<NASGU>
+                    clear test_mf test_b;
                 end
             catch
                 clear test_mf;
-                warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected without latestFreqIdx: %s. Removing and recomputing.', save_path);
+                warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected: %s. Removing and recomputing.', save_path);
                 delete(save_path);
                 options.startFrom = 'firstFreq';
             end
