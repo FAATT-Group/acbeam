@@ -41,10 +41,10 @@ Clone or download the repository to a fixed location on your machine:
 
 ```bash
 # Windows
-git clone https://github.com/your-org/acbeam.git C:/libs/acbeam
+git clone https://github.com/FATT-Group/acoustic-beamforming.git C:/libs/acbeam
 
 # Linux / macOS
-git clone https://github.com/your-org/acbeam.git ~/libs/acbeam
+git clone https://github.com/FATT-Group/acoustic-beamforming.git ~/libs/acbeam
 ```
 
 Then run `install.m` **once** in MATLAB to register the library path:
@@ -80,7 +80,12 @@ To persist the path across sessions for your user without needing administrator 
 **To update the library:**
 
 ```bash
+# Windows
 cd C:/libs/acbeam
+
+# Linux / macOS
+cd ~/libs/acbeam
+
 git pull
 ```
 

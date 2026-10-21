@@ -5,7 +5,8 @@
 % across sessions — no need to run again unless MATLAB is reinstalled.
 %
 % USAGE
-%   >> cd C:\libs\acbeam
+%   >> cd C:\libs\acbeam        % Windows
+%   >> cd ~/libs/acbeam         % Linux / macOS
 %   >> install
 %
 % After installation, the library is available from any working directory:
@@ -13,7 +14,7 @@
 %
 % TO UPDATE
 %   Pull the latest changes and clear the function cache:
-%   >> cd C:\libs\acbeam
+%   >> cd C:\libs\acbeam        % Windows (or cd ~/libs/acbeam on Linux/macOS)
 %   (run git pull in your terminal)
 %   >> clear functions
 %   >> rehash
@@ -26,18 +27,56 @@ root = fileparts(mfilename('fullpath'));
 addpath(root);
 status = savepath();
 
-% If default savepath failed (common on Linux/macOS due to root permissions on matlabroot),
-% attempt to save to the user's personal ~/matlab/pathdef.m
+% If default savepath failed (common on Linux/macOS due to root permissions on matlabroot,
+% or on Windows without admin privileges), attempt to save to the user's personal path
 saved_to_userpath = false;
-if status ~= 0 && (isunix || ismac)
-    user_matlab = fullfile(getenv('HOME'), 'matlab');
-    if ~exist(user_matlab, 'dir')
-        [~, ~] = mkdir(user_matlab);
+saved_path_file = '';
+if status ~= 0
+    user_dir = '';
+
+    % 1. Try MATLAB userpath if defined and valid
+    up = userpath;
+    if ~isempty(up)
+        if contains(up, pathsep)
+            up_parts = strsplit(up, pathsep);
+            up = up_parts{1};
+        end
+        if exist(up, 'dir')
+            user_dir = up;
+        end
     end
-    user_pathdef = fullfile(user_matlab, 'pathdef.m');
-    status = savepath(user_pathdef);
-    if status == 0
-        saved_to_userpath = true;
+
+    % 2. Fallback to standard platform user folders
+    if isempty(user_dir)
+        home_dir = getenv('HOME');
+        if isempty(home_dir)
+            try
+                home_dir = char(java.lang.System.getProperty('user.home'));
+            catch
+                home_dir = getenv('USERPROFILE');
+            end
+        end
+
+        if ~isempty(home_dir)
+            if isunix || ismac
+                user_dir = fullfile(home_dir, 'matlab');
+            else
+                user_dir = fullfile(home_dir, 'Documents', 'MATLAB');
+            end
+        end
+    end
+
+    % 3. Attempt to create user directory and save pathdef.m
+    if ~isempty(user_dir)
+        if ~exist(user_dir, 'dir')
+            [~, ~] = mkdir(user_dir);
+        end
+        user_pathdef = fullfile(user_dir, 'pathdef.m');
+        status = savepath(user_pathdef);
+        if status == 0
+            saved_to_userpath = true;
+            saved_path_file = user_pathdef;
+        end
     end
 end
 
@@ -51,13 +90,17 @@ fprintf('\n');
 
 if status == 0
     if saved_to_userpath
-        fprintf('  Path saved successfully to user path (~/matlab/pathdef.m).\n');
+        fprintf('  Path saved successfully to user path (%s).\n', saved_path_file);
     else
         fprintf('  Path saved successfully.\n');
     end
 else
     fprintf('  Warning: could not save path (savepath returned %d).\n', status);
-    fprintf('  On Linux/macOS, create ~/matlab and run: savepath(''~/matlab/pathdef.m'')\n');
+    if isunix || ismac
+        fprintf('  On Linux/macOS, create ~/matlab and run: savepath(''~/matlab/pathdef.m'')\n');
+    else
+        fprintf('  On Windows, run MATLAB as administrator or run: savepath(fullfile(userpath, ''pathdef.m''))\n');
+    end
 end
 
 fprintf('  Root : %s\n', root);
