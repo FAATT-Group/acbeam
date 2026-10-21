@@ -40,17 +40,42 @@ The library is organized as a MATLAB package (`+acbeam`) with sub-packages for e
 Clone or download the repository to a fixed location on your machine:
 
 ```bash
+# Windows
 git clone https://github.com/your-org/acbeam.git C:/libs/acbeam
+
+# Linux / macOS
+git clone https://github.com/your-org/acbeam.git ~/libs/acbeam
 ```
 
 Then run `install.m` **once** in MATLAB to register the library path:
 
 ```matlab
-cd C:/libs/acbeam
+cd C:/libs/acbeam   % or cd ~/libs/acbeam on Linux/macOS
 install
 ```
 
 After that, MATLAB remembers the path across sessions. No need to run `install` again unless you reinstall MATLAB.
+
+### Linux and macOS Note (Persistent Path Permissions)
+
+On Linux and macOS, running `savepath` without root privileges may fail (`savepath returned 1`) because the default system `pathdef.m` inside `/usr/local/MATLAB/...` is read-only. Consequently, MATLAB may "forget" the library path between sessions.
+
+To persist the path across sessions for your user without needing administrator privileges:
+
+1. Create a user-level MATLAB folder if it does not already exist:
+   ```bash
+   mkdir -p ~/matlab
+   ```
+2. In MATLAB, save the search path directly to your user folder:
+   ```matlab
+   savepath('~/matlab/pathdef.m')
+   ```
+   *MATLAB automatically loads `~/matlab/pathdef.m` on startup across all future sessions.*
+
+3. **Alternative (via `startup.m`):** You can also add the repository path to `~/matlab/startup.m`:
+   ```matlab
+   addpath('~/libs/acbeam');
+   ```
 
 **To update the library:**
 

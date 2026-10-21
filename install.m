@@ -26,6 +26,21 @@ root = fileparts(mfilename('fullpath'));
 addpath(root);
 status = savepath();
 
+% If default savepath failed (common on Linux/macOS due to root permissions on matlabroot),
+% attempt to save to the user's personal ~/matlab/pathdef.m
+saved_to_userpath = false;
+if status ~= 0 && (isunix || ismac)
+    user_matlab = fullfile(getenv('HOME'), 'matlab');
+    if ~exist(user_matlab, 'dir')
+        [~, ~] = mkdir(user_matlab);
+    end
+    user_pathdef = fullfile(user_matlab, 'pathdef.m');
+    status = savepath(user_pathdef);
+    if status == 0
+        saved_to_userpath = true;
+    end
+end
+
 % -------------------------------------------------------------------------
 
 fprintf('\n');
@@ -35,10 +50,14 @@ fprintf('  ╚══════════════════════
 fprintf('\n');
 
 if status == 0
-    fprintf('  Path saved successfully.\n');
+    if saved_to_userpath
+        fprintf('  Path saved successfully to user path (~/matlab/pathdef.m).\n');
+    else
+        fprintf('  Path saved successfully.\n');
+    end
 else
     fprintf('  Warning: could not save path (savepath returned %d).\n', status);
-    fprintf('  You may need to run install again next session.\n');
+    fprintf('  On Linux/macOS, create ~/matlab and run: savepath(''~/matlab/pathdef.m'')\n');
 end
 
 fprintf('  Root : %s\n', root);
