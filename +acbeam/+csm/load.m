@@ -64,15 +64,19 @@ function CSM = load(run_file, cfg, options)
     % ------------------------------------------------------------------
     % Resolve CSM file path (mirrors naming convention in build.m)
     % ------------------------------------------------------------------
-    [filepath, name, ~] = fileparts(run_file);
-    if filepath == ""
-        dirpath = fullfile(pwd, name);
+    if isfile(run_file) && endsWith(run_file, '.mat', 'IgnoreCase', true)
+        csm_path = char(run_file);
     else
-        dirpath = fullfile(filepath, name);
+        [filepath, name, ~] = fileparts(run_file);
+        if filepath == ""
+            dirpath = fullfile(pwd, name);
+        else
+            dirpath = fullfile(filepath, name);
+        end
+        nameCSM  = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
+                           round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
+        csm_path = fullfile(dirpath, nameCSM);
     end
-    nameCSM  = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', ...
-                       round(cfg.freq.SampleRate), cfg.freq.BlockOverlap, name);
-    csm_path = fullfile(dirpath, nameCSM);
 
     if ~isfile(csm_path)
         error('[acbeam.csm.load] CSM file not found: %s\n  Run acbeam.csm.build first.', csm_path);

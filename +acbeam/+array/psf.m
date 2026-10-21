@@ -1,8 +1,9 @@
-function psf = psf(array, mesh, cfg, options)
+function [psf, fvec] = psf(array, mesh, cfg, options)
 % ACBEAM.ARRAY.PSF  Computes the Point Spread Function (PSF) of a microphone array.
 %
 % USAGE
 %   psf = acbeam.array.psf(array, mesh, cfg)
+%   [psf, fvec] = acbeam.array.psf(array, mesh, cfg)
 %   psf = acbeam.array.psf(array, mesh, cfg, saveFile=true, pathSave="...", arrayName="...")
 %
 % DESCRIPTION
@@ -94,6 +95,7 @@ function psf = psf(array, mesh, cfg, options)
 
     arguments (Output)
         psf
+        fvec
     end
 
     % ------------------------------------------------------------------
@@ -197,6 +199,7 @@ function psf = psf(array, mesh, cfg, options)
     % Gather from GPU and reshape to [Ny x Nx x Nf]
     % ------------------------------------------------------------------
     psf      = reshape(psf_flat, [mesh.gridSize, Nf]);
+    fvec     = gather(cfg.freqVector);
 
     % ------------------------------------------------------------------
     % Save (optional) — v7.3 (HDF5) enables partial loading by slice
