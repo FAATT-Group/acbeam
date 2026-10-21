@@ -1,12 +1,14 @@
-%% test_synthetic_and_custom_freq.m
+function tests = test_synthetic_and_custom_freq
+    tests = functiontests(localfunctions);
+end
+
+function test_main(testCase)
 % Comprehensive regression and edge-case unit test suite for:
 % 1. acbeam.config customFreqVector mechanism & hardened validation
 % 2. acbeam.synthetic.line decoupled signature, amplitude validation, and edge cases
 % 3. acbeam.synthetic.save safeguards (0-byte recovery, dimension validation)
 % 4. End-to-end pipeline: synthetic source -> save -> cbf -> spectrum -> map
 
-clc;
-clear;
 close all;
 
 fprintf('=== RUNNING test_synthetic_and_custom_freq ===\n\n');
@@ -294,3 +296,4 @@ assert(all(isfinite(b_k(:))), '[FAIL] Map slice contains non-finite values.');
 fprintf('  [PASS] Map slice loaded successfully.\n\n');
 
 fprintf('=== ALL test_synthetic_and_custom_freq TESTS PASSED SUCCESSFULLY! ===\n');
+end

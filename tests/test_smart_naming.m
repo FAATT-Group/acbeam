@@ -1,5 +1,8 @@
-%% Test Smart Filename Manager and Backward Compatibility in acbeam
-function test_smart_naming()
+function tests = test_smart_naming
+    tests = functiontests(localfunctions);
+end
+
+function test_naming_and_backward_compatibility(testCase)
     fprintf('=== RUNNING test_smart_naming ===\n');
 
     % 1. Config tests

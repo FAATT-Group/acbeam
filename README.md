@@ -24,8 +24,8 @@ A reusable MATLAB library for conventional frequency-domain acoustic beamforming
 The library is organized as a MATLAB package (`+acbeam`) with sub-packages for each processing stage. It is designed to be a reusable dependency — installed once, used from any project folder without copying files.
 
 **Key features:**
-- Fast Hermitian CSM computation via MATLAB's native `cpsd` (evaluating $M(M+1)/2$ upper triangular pairs with vectorized 3D tensor reconstruction, yielding ~2.5x–3x speedup)
-- Generalized raw time-series input from any data acquisition system (NI, B&K, SCADAS, custom DAQ, synthetic)
+- Fast multidimensional CSM computation via cuFFT and batched tensor GEMM (`pagemtimes`) with strict upper-triangular Hermitian projection (>30x GPU speedup)
+- Generalized raw time-series input from any data acquisition system (NI, B&K, SCADAS, custom DAQ, synthetic) or direct memory matrix (`data=raw_data`)
 - Dedicated SCADAS/Siemens file reader utility (`acbeam.utils.read_scadas`)
 - Vectorized steering vector with convective correction (Mach number)
 - PSF normalization and coherence-based array shading
@@ -137,6 +137,13 @@ cfg.proc.CSMCalculus = 1;   % 0 = load existing, 1 = compute
 %% 5. Run beamforming
 run_file = 'data/run01.mat';
 acbeam.algorithms.cbf(run_file, array, mesh, cfg);
+
+% Alternative 1: pass in-memory raw time-series matrix directly:
+% raw_data = randn(50000, 35);
+% acbeam.algorithms.cbf(run_file, array, mesh, cfg, data=raw_data);
+%
+% Alternative 2: resume interrupted beamforming run from last saved frequency:
+% acbeam.algorithms.cbf(run_file, array, mesh, cfg, startFrom="latestFreq");
 
 %% 6. Load and plot a frequency map
 fvec = cfg.freqVector;
@@ -273,6 +280,10 @@ acbeam/
     │   ├── psf.m                   Point Spread Function [Ny×Nx×Nf]
     │   └── beamwidth.m             −3dB beamwidth per frequency [Hz]
     │
+    ├── +synthetic/                 synthetic acoustic source benchmark
+    │   ├── line.m                  synthetic distributed line source CSM
+    │   └── save.m                  saves synthetic CSM to acbeam format
+    │
     ├── +algorithms/                beamforming algorithms
     │   └── cbf.m                   Conventional Beamforming
     │                               (DAMAS, CLEAN — future)
@@ -307,39 +318,47 @@ cfg.physics.U          = 0;        % freestream velocity [m/s]
 cfg.physics.ArrayUnit  = 1;        % 1=meters, 2=inches
 
 % Frequency
-cfg.freq.SampleRate    = 51200;    % sample rate [Hz]
-cfg.freq.nfft          = 16384;    % FFT block size (power of 2 recommended)
-cfg.freq.BlockOverlap  = 0.75;     % Welch overlap [0–1]
-cfg.freq.DataFraction  = 1.0;      % fraction of signal to use
-cfg.freq.fRange        = [0 Inf];  % frequency range to process [Hz]
-cfg.freq.window        = 'hann';   % spectral window
+cfg.freq.SampleRate       = 51200;      % sample rate [Hz]
+cfg.freq.nfft             = 16384;      % FFT block size (power of 2 recommended)
+cfg.freq.BlockOverlap     = 0.75;       % Welch overlap [0–1]
+cfg.freq.DataFraction     = 1.0;        % fraction of signal to use
+cfg.freq.fRange           = [0 Inf];    % frequency range to process [Hz]
+cfg.freq.window           = 'hanning';  % spectral window ('hanning', 'hamming', 'rectwin')
+cfg.freq.customFreqVector = [];         % custom arbitrary frequency vector [Hz]
 
 % Mesh
-cfg.mesh.Lx            = 1.0;      % scan plane width [m]
-cfg.mesh.Ly            = 1.0;      % scan plane height [m]
-cfg.mesh.z             = 1.0;      % array-to-plane distance [m]
-cfg.mesh.Cx            = 0;        % center x [m]
-cfg.mesh.Cy            = 0;        % center y [m]
-cfg.mesh.gridx         = 0.04;     % grid spacing x [m]
-cfg.mesh.gridy         = 0.04;     % grid spacing y [m]
-cfg.mesh.type          = 'rectangular';
-cfg.mesh.forceIncludeCenter = false;
+cfg.mesh.Lx                 = 1.0;          % scan plane width [m]
+cfg.mesh.Ly                 = 1.0;          % scan plane height [m]
+cfg.mesh.z                  = 1.0;          % array-to-plane distance [m]
+cfg.mesh.Cx                 = 0;            % center x [m]
+cfg.mesh.Cy                 = 0;            % center y [m]
+cfg.mesh.MeshExtension      = 0.0;          % mesh extension factor
+cfg.mesh.gridx              = 0.04;         % grid spacing x [m]
+cfg.mesh.gridy              = 0.04;         % grid spacing y [m]
+cfg.mesh.type               = 'rectangular';% 'rectangular' or custom function_handle
+cfg.mesh.forceIncludeCenter = true;         % force odd number of points to include center
 
 % ROI
 cfg.roi.Rx             = 0.3;      % ROI width [m]
 cfg.roi.Ry             = 0.3;      % ROI height [m]
 cfg.roi.DeltaX         = 0;        % ROI center offset x [m]
 cfg.roi.DeltaY         = 0;        % ROI center offset y [m]
+cfg.roi.tag            = "";       % optional identifier/tag (e.g. 'prop', 'airfoil')
 
 % Processing
 cfg.proc.CSMCalculus    = 0;       % 0=load, 1=compute
-cfg.proc.DiagonalRemove = 1;       % remove CSM diagonal
-cfg.proc.CW             = 0;       % coherence weighting
-cfg.proc.PSFNorm        = 1;       % PSF normalization
-cfg.proc.ArrayReduction = 0;       % use mic subset
+cfg.proc.DiagonalRemove = 1;       % remove CSM diagonal (0=keep, 1=remove)
+cfg.proc.CW             = 0;       % coherence weighting (0=disabled, 1=enabled)
+cfg.proc.PSFNorm        = 1;       % PSF normalization (0=mesh center, 1=ROI center)
+cfg.proc.ArrayReduction = 0;       % use mic subset (0=full array, 1=subset)
+cfg.proc.MicSetting     = [];      % mic indices to keep (if ArrayReduction=1)
+cfg.proc.BWCalculus     = 0;       % beamwidth computation (0=load BW.mat, 1=compute)
+cfg.proc.BWField        = 0;       % field assumption (0=far field, 1=near field)
+cfg.proc.HardWall       = 1;       % discount -6dB for wall-mounted array (1=on wall, 0=free)
+cfg.proc.namingStyle    = 'compact';% 'compact' (default) | 'clean' | 'legacy'
 
 % Compute
-cfg.compute.use_gpu      = false;  % enable GPU
+cfg.compute.use_gpu      = false;  % enable GPU acceleration
 cfg.compute.gpu_device   = 1;      % GPU device index
 cfg.compute.fallback_cpu = true;   % warn and fall back if GPU fails
 
@@ -347,8 +366,15 @@ cfg.compute.fallback_cpu = true;   % warn and fall back if GPU fails
 cfg.plot.DR            = 6;        % dynamic range [dB]
 cfg.plot.MapColor      = 1;        % 0=gray, 1=hot
 cfg.plot.SaveMaps      = 2;        % 0=no, 1=pdf, 2=png, 3=eps, 4=fig, 5=svg, 6=all
-cfg.plot.xl            = [-0.5 0.5];
-cfg.plot.yl            = [-0.5 0.5];
+cfg.plot.PlotMaps      = 0;        % display maps: 0=no, 1=yes
+cfg.plot.PlotSpectrum  = 1;        % display spectrum: 0=no, 1=yes
+cfg.plot.fLimits       = [0 20000];% frequency axis limits [Hz]
+cfg.plot.PSDLimits     = [0 100];  % PSD axis limits [dB]
+cfg.plot.SaveSpectrum  = 2;        % spectrum export format (same codes as SaveMaps)
+cfg.plot.nOctave       = 0;        % octave band averaging (0=narrowband, 3=1/3oct, 12=1/12oct)
+cfg.plot.xl            = [-0.5 0.5];% map x-axis display limits [m]
+cfg.plot.yl            = [-0.5 0.5];% map y-axis display limits [m]
+cfg.plot.ColormapLimit = 0;        % 0=[auto] or [lo hi] fixed limits
 ```
 
 **Computed properties** (read-only, no need to set):
@@ -372,7 +398,7 @@ cfg.compute.gpu_device = 1;      % index from gpuDeviceCount
 
 Requires the MATLAB **Parallel Computing Toolbox** and a CUDA-capable GPU.
 
-The heaviest operations (`cpsd` in CSM build, steering vector computation, PSF, CBF inner loop) all transfer data to GPU before computation and gather results back to CPU before saving. If the GPU is unavailable at runtime, a warning is issued and execution continues on CPU (`fallback_cpu = true`).
+The heaviest operations (multidimensional FFT and batched tensor outer products in CSM build, steering vector computation, PSF, CBF inner loop) all transfer data to GPU before computation and gather results back to CPU before saving. If the GPU is unavailable at runtime, a warning is issued and execution continues on CPU (`fallback_cpu = true`).
 
 **Memory note:** the steering vector `H [M × Ngrid × Nf]` is kept on CPU and loaded slice-by-slice inside the beamforming loop to avoid saturating GPU VRAM. The GPU loop in `cbf.m` processes frequencies in batches via `pagemtimes` for maximum throughput.
 

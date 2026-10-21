@@ -38,9 +38,9 @@ function y = to_device(x, cfg)
 %   cfg.compute.use_gpu    = true;
 %   cfg.compute.gpu_device = 1;
 %
-%   CSM_k = acbeam.csm.load(run_file, cfg, k);
+%   CSM_k = acbeam.csm.load(run_file, cfg, k=k);
 %   CSM_k = acbeam.utils.to_device(CSM_k, cfg);   % → gpuArray if GPU available
-%   CSM_k = acbeam.csm.diag_remove(CSM_k);        % operates on GPU
+%   CSM_k = acbeam.csm.diagRemove(CSM_k);         % operates on GPU
 %   CSM_k = gather(CSM_k);                         % back to CPU
 %
 % SEE ALSO

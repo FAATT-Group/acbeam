@@ -37,10 +37,12 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 %   cfg       (1,1) acbeam.config configuration object
 %
 % OPTIONS (name-value)
-%   method   string    beamforming method to load (default: 'CBF')
-%   todB     logical   convert output to dB re 20 µPa/√Hz (default: true)
-%   load     logical   load previously saved spectrum instead of
-%                      recomputing (default: false)
+%   method      string    beamforming method to load (default: 'CBF')
+%   todB        logical   convert output to dB re 20 µPa/√Hz (default: true)
+%   load        logical   load previously saved spectrum instead of
+%                         recomputing (default: false)
+%   tag         string    custom ROI/spectrum identifier appended to filename (default: "")
+%   includeROI  logical   include ROI dimensions in filename (default: true)
 %
 % OUTPUT
 %   spec         (:,1) double   frequency spectrum

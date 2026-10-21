@@ -49,7 +49,7 @@ function CSM = load(run_file, cfg, options)
 %   end
 %
 % SEE ALSO
-%   acbeam.csm.build, acbeam.csm.diag_remove, acbeam.csm.coherence_weighting
+%   acbeam.csm.build, acbeam.csm.diagRemove, acbeam.csm.coherenceWeighting
 
     arguments (Input)
         run_file (1,1) string

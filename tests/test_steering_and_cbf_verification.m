@@ -1,4 +1,8 @@
-function test_steering_and_cbf_verification()
+function tests = test_steering_and_cbf_verification
+    tests = functiontests(localfunctions);
+end
+
+function test_main(testCase)
     fprintf('=== RUNNING test_steering_and_cbf_verification ===\n');
 
     %% 1. Setup basic geometry and configuration

@@ -10,7 +10,7 @@ function save_path = save(target_path, CSM, cfg)
 %   Inputs:
 %       target_path - File path or directory path identifying the case
 %       CSM         - [M x M x Nf] Cross-Spectral Matrix
-%       cfg         - Configuration struct
+%       cfg         - acbeam.config object
 
 arguments
     target_path (1, :) {mustBeTextScalar}
