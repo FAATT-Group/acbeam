@@ -42,6 +42,14 @@ function build(target_path, arg2, arg3)
 %   - Hermitian enforcement: Strict upper-triangular projection ensures exact
 %     Hermitian symmetry and a real diagonal without redundant pairwise evaluation.
 %   - GPU acceleration: Enabled via cfg.compute.use_gpu.
+%   - Memory-bounded block batching: Welch blocks are processed in batches
+%     whose size is derived from the available device memory, and the CSM
+%     is accumulated across batches (mathematically identical to processing
+%     all blocks at once). Peak memory no longer scales with record length,
+%     so long records fit on small GPUs (e.g. 4-8 GB) without relying on
+%     driver-level system-memory fallback (Windows only).
+%   - Out-of-memory recovery: if a GPU allocation fails during computation
+%     and cfg.compute.fallback_cpu is true, the CSM is recomputed on the CPU.
 %
 % EXAMPLE
 %   % 1. Direct matrix input (generic DAQ):
@@ -139,29 +147,19 @@ function build(target_path, arg2, arg3)
 
     % Remove DC offset (constant detrend across channels)
     pp = detrend(double(data), 'constant');
+    clear data;
+
+    % One-sided frequency grid: DC to Nyquist
+    Nbins_full = nfft / 2 + 1;
+    freq = (0:Nbins_full-1)' * (fs / nfft);
+
+    % Frequency range filter applied before matrix multiplication
+    pos = (freq >= fmin) & (freq <= fmax);
+    Nf_filt = sum(pos);
+    freq_filt = freq(pos);
 
     % ------------------------------------------------------------------
-    % GPU transfer (if enabled)
-    % ------------------------------------------------------------------
-    use_gpu = cfg.compute.use_gpu;
-    if use_gpu
-        try
-            gpuDevice(cfg.compute.gpu_device);
-            pp  = gpuArray(pp);
-            win = gpuArray(win);
-            fprintf('[acbeam.csm.build] Running on GPU (device %d).\n', cfg.compute.gpu_device);
-        catch ME
-            if cfg.compute.fallback_cpu
-                warning('[acbeam.csm.build] GPU unavailable (%s). Falling back to CPU.', ME.message);
-                use_gpu = false;
-            else
-                rethrow(ME);
-            end
-        end
-    end
-
-    % ------------------------------------------------------------------
-    % Compute CSM via Vectorized Welch's Method (cuFFT + Batched GEMM)
+    % Welch block segmentation setup
     % ------------------------------------------------------------------
     step = nfft - noverlap;
     nBlocks = floor((Nsamples - noverlap) / step);
@@ -173,37 +171,99 @@ function build(target_path, arg2, arg3)
     [I_up, J_up] = find(triu(true(M)));
     Npairs = numel(I_up);
 
-    fprintf('[acbeam.csm.build] Computing CSM (%d mics, %d pairs, nfft=%d, overlap=%.0f%%, Blocks=%d)...\n', ...
-            M, Npairs, nfft, cfg.freq.BlockOverlap * 100, nBlocks);
+    fprintf('[acbeam.csm.build] Computing CSM (%d mics, %d pairs, nfft=%d, overlap=%.0f%%, Blocks=%d, Nf=%d)...\n', ...
+            M, Npairs, nfft, cfg.freq.BlockOverlap * 100, nBlocks, Nf_filt);
     t0 = tic;
 
-    % Reshape into blocks and apply window: [nfft x nBlocks x M]
     idx = (1:nfft)' + (0:nBlocks-1)*step;
-    X = reshape(pp(idx(:), :), [nfft, nBlocks, M]) .* win;
-    clear pp;
 
-    % Multidimensional FFT along dimension 1 (cuFFT on GPU, FFTW on CPU)
-    F = fft(X, nfft, 1);
-    clear X;
+    % ------------------------------------------------------------------
+    % GPU Device Verification & Robust Batch Execution with Fallback
+    % ------------------------------------------------------------------
+    use_gpu = cfg.compute.use_gpu;
+    if use_gpu
+        try
+            gpuDevice(cfg.compute.gpu_device);
+            fprintf('[acbeam.csm.build] Running on GPU (device %d).\n', cfg.compute.gpu_device);
+        catch ME
+            if cfg.compute.fallback_cpu
+                warning('[acbeam.csm.build] GPU unavailable (%s). Falling back to CPU.', ME.message);
+                use_gpu = false;
+            else
+                rethrow(ME);
+            end
+        end
+    end
 
-    % One-sided frequency grid: DC to Nyquist
-    Nbins_full = nfft / 2 + 1;
-    freq = (0:Nbins_full-1)' * (fs / nfft);
+    csm_computed = false;
+    while ~csm_computed
+        try
+            if use_gpu
+                % Calculate adaptive block batch size based on available GPU memory
+                g = gpuDevice(cfg.compute.gpu_device);
+                avail_mem = g.AvailableMemory;
+                % Memory estimate per block:
+                % X_batch (8B), F_batch (16B), F_filt (16B), Z_batch (16B) + cuFFT/GEMM workspace
+                bytes_per_block = (nfft * M * 16 * 4) + (Nf_filt * M * 16 * 2);
+                safe_mem = max(avail_mem * 0.35, 256e6);
+                batch_size = max(1, min(nBlocks, floor(safe_mem / bytes_per_block)));
+                batch_size = min(batch_size, 100);
 
-    % Frequency range filter applied before matrix multiplication
-    pos = (freq >= fmin) & (freq <= fmax);
-    F = F(pos, :, :);                       % [Nf_filt x nBlocks x M]
-    Nf_filt = sum(pos);
-    freq_filt = freq(pos);
+                win_dev = gpuArray(win);
+                CSM = zeros(M, M, Nf_filt, 'like', complex(gpuArray(1.0)));
+            else
+                batch_size = min(nBlocks, 64);
+                win_dev = win;
+                CSM = zeros(M, M, Nf_filt, 'like', complex(1.0));
+            end
 
-    % Permute to pages for GEMM: [M x nBlocks x Nf_filt]
-    Z = permute(F, [3 2 1]);
-    clear F;
+            nBatches = ceil(nBlocks / batch_size);
+            if nBatches > 1
+                fprintf('[acbeam.csm.build] Memory-bounded processing: %d blocks in %d batch(es) of <= %d blocks.\n', ...
+                        nBlocks, nBatches, batch_size);
+            end
 
-    % Batched Tensor Outer Product (cuBLAS GEMM on GPU, AVX/BLAS on CPU)
-    % For each frequency page k: CSM(:,:,k) = Z(:,:,k) * Z(:,:,k)'
-    CSM = pagemtimes(Z, 'none', Z, 'ctranspose');
-    clear Z;
+            % Accumulate outer products across block batches
+            for b_idx = 1:batch_size:nBlocks
+                b_range = b_idx : min(b_idx + batch_size - 1, nBlocks);
+                sub_blocks = numel(b_range);
+                b_cols = reshape(idx(:, b_range), [], 1);
+
+                if use_gpu
+                    raw_slice = gpuArray(pp(b_cols, :));
+                else
+                    raw_slice = pp(b_cols, :);
+                end
+                X_batch = reshape(raw_slice, [nfft, sub_blocks, M]) .* win_dev;
+                clear raw_slice;
+
+                % Multidimensional FFT along dimension 1
+                F = fft(X_batch, nfft, 1);
+                clear X_batch;
+
+                % Spectral filtering & page permutation for GEMM
+                F = F(pos, :, :);
+                Z = permute(F, [3 2 1]);
+                clear F;
+
+                % Batched Tensor Outer Product (cuBLAS GEMM on GPU, AVX/BLAS on CPU)
+                CSM = CSM + pagemtimes(Z, 'none', Z, 'ctranspose');
+                clear Z;
+            end
+
+            csm_computed = true;
+        catch ME
+            if use_gpu && cfg.compute.fallback_cpu
+                warning('[acbeam.csm.build] GPU execution failed (%s: %s). Falling back to CPU.', ...
+                    ME.identifier, ME.message);
+                use_gpu = false;
+                clear CSM win_dev X_batch F Z raw_slice;
+            else
+                rethrow(ME);
+            end
+        end
+    end
+    clear pp win_dev;
 
     % Welch scaling: 1 / (fs * sum(win^2) * nBlocks)
     scale = 1.0 / (fs * sum(win.^2) * nBlocks);
