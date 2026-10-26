@@ -183,6 +183,21 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
                 resolvedPath, ME.message);
         end
 
+        saved_todB = true;
+        if isprop(mf, 'todB') || ismember('todB', who(mf))
+            saved_todB = logical(mf.todB);
+        end
+
+        % Purge invalid spectrum with all -Inf values (caused by interrupted/zero CBF maps)
+        if ~isempty(raw_spec) && (all(isinf(raw_spec) & raw_spec < 0) || (~saved_todB && all(raw_spec == 0)))
+            if isfile(resolvedPath)
+                delete(resolvedPath);
+            end
+            error('acbeam:results:spectrum:zeroSpectrum', ...
+                '[acbeam.results.spectrum] Found corrupt/zero spectrum file: %s (deleted). Run without load=true to regenerate.', ...
+                resolvedPath);
+        end
+
         % Validate that loaded file matches requested ROI dimensions and offsets
         if isprop(mf, 'roi') || ismember('roi', who(mf))
             mf_roi = mf.roi;
@@ -201,11 +216,6 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
         end
 
         % Unit conversion matching requested options.todB
-        saved_todB = true;
-        if isprop(mf, 'todB') || ismember('todB', who(mf))
-            saved_todB = logical(mf.todB);
-        end
-
         Pref2 = (20e-6)^2;
         if options.todB && ~saved_todB
             spec = 10 * log10(raw_spec ./ Pref2);
@@ -225,6 +235,19 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     % Open CBF matfile — partial reads avoid loading full [Ny x Nx x Nf]
     % ------------------------------------------------------------------
     mfData = matfile(dataPath);
+
+    % ------------------------------------------------------------------
+    % Validate CBF completeness
+    % ------------------------------------------------------------------
+    Nf_expected = numel(cfg.freqVector);
+    if isprop(mfData, 'latestFreqIdx') || ismember('latestFreqIdx', who(mfData))
+        latest_idx = mfData.latestFreqIdx;
+        if latest_idx < Nf_expected
+            error('acbeam:results:spectrum:incompleteCBF', ...
+                '[acbeam.results.spectrum] CBF file is incomplete (%d/%d frequencies computed): %s\n  Run acbeam.algorithms.%s to complete before extracting spectra.', ...
+                latest_idx, Nf_expected, dataPath, lower(options.method));
+        end
+    end
 
     % ------------------------------------------------------------------
     % ROI definition
