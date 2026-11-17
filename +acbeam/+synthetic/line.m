@@ -6,7 +6,7 @@ function [CSM, refSpec, fvec] = line(array, startPoint, endPoint, freqVector, op
 %
 %   Computes the synthetic Cross-Spectral Matrix (CSM) of an acoustic line
 %   source discretized into multiple point monopoles, following the analytical
-%   formulation of Amaral (2018, 2019).
+%   formulation of Amaral et al. (2019) and Cavalieri & Agarwal (2014).
 %
 %   Inputs (all mandatory):
 %       array       - [M x 3] Microphone positions [m]
@@ -15,25 +15,30 @@ function [CSM, refSpec, fvec] = line(array, startPoint, endPoint, freqVector, op
 %       freqVector  - [1 x Nf] or [Nf x 1] Frequency vector [Hz]
 %
 %   Name-Value Options:
-%       numSources   - Number of discretized point sources (default: 10000)
-%       coherence    - "incoherent" (broadband turbulence) or "coherent" (tonal) (default: "incoherent")
-%       amplitude    - Total source spectral amplitude S_total(f) in Pa (default: 1.0).
-%                      Discretized monopoles are normalized by 1/sqrt(J) (incoherent)
-%                      or 1/J (coherent) so that total integrated source power
-%                      is invariant to discretization density J.
-%       speedOfSound - Speed of sound in m/s (default: 343.0)
-%       use_gpu      - Enable GPU acceleration via gpuArray (default: false)
-%       gather       - Return CSM to host memory if using GPU (default: true)
+%       numSources        - Number of discretized point sources (default: 10000)
+%       coherence         - "incoherent", "coherent", or "partial" (default: "incoherent")
+%       coherenceLength   - Spatial coherence decay length L_c in meters for "partial" (default: 0.0)
+%       coherenceModel    - "gaussian" (Cavalieri & Agarwal, 2014) or "exponential" (Corcos, 1964)
+%                           (default: "gaussian")
+%       normalizationMode - "power_sum" (trace/diagonal normalized by 1/J) or "coherent_sum"
+%                           (normalized by sum(Gamma, 'all')) (default: "power_sum")
+%       amplitude         - Total source spectral amplitude S_total(f) in Pa (default: 1.0).
+%                           Discretized monopoles are normalized by 1/sqrt(J) (incoherent)
+%                           or 1/J (coherent) so that total integrated source power
+%                           is invariant to discretization density J.
+%       speedOfSound      - Speed of sound in m/s (default: 343.0)
+%       use_gpu           - Enable GPU acceleration via gpuArray (default: false)
+%       gather            - Return CSM to host memory if using GPU (default: true)
 %
 %   Outputs:
 %       CSM     - [M x M x Nf] Synthetic Cross-Spectral Matrix [Pa^2/Hz]
 %       refSpec - [1 x Nf] Ground-truth reference spectrum at array center [dB/Hz]
 %       fvec    - [1 x Nf] Frequency vector [Hz]
 %
-%   Reference:
-%       Amaral, F. R. (2019). Slat aeroacoustic experiments in closed-section
-%       wind-tunnel. PhD Thesis, EESC-USP.
-%       Amaral, F. R., Pagani Jr, C. C., & Medeiros, M. A. F. (2019). Applied Acoustics.
+%   References:
+%       Amaral, F. R., Pagani Jr, C. C., & Medeiros, M. A. F. (2019). Applied Acoustics, 156, 336-350.
+%       Cavalieri, A. V. G., & Agarwal, A. (2014). AIAA Journal, 52(5), 984-994.
+%       Cavalieri, A. V. G., Jordan, P., & Lesshafft, L. (2019). Applied Mechanics Reviews, 71(2), 020802.
 
 arguments
     array (:, 3) double
@@ -41,7 +46,10 @@ arguments
     endPoint (1, 3) double
     freqVector (1, :) double {mustBeNonempty, mustBeNumeric}
     options.numSources (1, 1) {mustBePositive, mustBeInteger} = 10000
-    options.coherence (1, 1) string {mustBeMember(options.coherence, ["incoherent", "coherent"])} = "incoherent"
+    options.coherence (1, 1) string {mustBeMember(options.coherence, ["incoherent", "coherent", "partial"])} = "incoherent"
+    options.coherenceLength (1, 1) double {mustBeNonnegative} = 0.0
+    options.coherenceModel (1, 1) string {mustBeMember(options.coherenceModel, ["gaussian", "exponential"])} = "gaussian"
+    options.normalizationMode (1, 1) string {mustBeMember(options.normalizationMode, ["power_sum", "coherent_sum"])} = "power_sum"
     options.amplitude (1, :) double = 1.0
     options.speedOfSound (1, 1) double {mustBePositive} = 343.0
     options.use_gpu (1, 1) logical = false
@@ -73,7 +81,7 @@ assert(isscalar(options.amplitude) || numel(options.amplitude) == Nf, ...
     Nf, numel(options.amplitude));
 
 % =========================================================================
-% PASSO 1: Discretizar a linha de fontes no espaço 3D (r_oj [J x 3])
+% STEP 1: Discretize the line source in 3D space (r_oj [J x 3])
 % =========================================================================
 r_oj = zeros(J, 3);
 for dim = 1:3
@@ -81,9 +89,9 @@ for dim = 1:3
 end
 
 % =========================================================================
-% PASSO 2: Calcular distâncias euclidianas
-%   r_0j : Distância de cada fonte ao centro do arranjo [0, 0, 0] (tamanho [J x 1])
-%   r_mj : Distância de cada fonte a cada microfone m (tamanho [J x M])
+% STEP 2: Compute Euclidean distances
+%   r_0j : Distance from each source j to array origin [0, 0, 0] ([J x 1])
+%   r_mj : Distance from each source j to each microphone m ([J x M])
 % =========================================================================
 r_0j = sqrt(sum(r_oj.^2, 2)); % [J x 1]
 
@@ -93,10 +101,12 @@ for m = 1:M
 end
 
 % =========================================================================
-% PASSO 3 & 4: Inicializar e montar a CSM (aceleração via CPU/GPU)
+% STEP 3: Prepare propagation matrices [M x J] and spatial coherence matrix
+%   G_{m,j}(f) = (r_0j / r_mj) * exp(-j * (2*pi*f/c) * (r_mj - r_0j))
+%   CSM_{m,m'}(f) = E[p_m(f) * p_{m'}^*(f)] = (G * Q * G^H)_{m,m'}
 % =========================================================================
-amp   = r_0j ./ r_mj;                    % [J x M] razão geométrica de divergência
-phase = (2 * pi / c) * (r_mj - r_0j);    % [J x M] atraso relativo de propagação
+amp   = (r_0j ./ r_mj).';                 % [M x J] geometric spreading ratio
+phase = (2 * pi / c) * (r_mj - r_0j).';   % [M x J] relative propagation delay
 
 if use_gpu
     amp   = gpuArray(amp);
@@ -106,35 +116,57 @@ else
     CSM   = zeros(M, M, Nf);
 end
 
-is_incoherent = (options.coherence == "incoherent");
+coh_mode = options.coherence;
+Lc = options.coherenceLength;
 
-% Normalization factor ensuring discretization-invariance:
-%   Incoherent: S_j = S_total / sqrt(J)  --> sum_j |S_j|^2 = |S_total|^2
-%   Coherent:   S_j = S_total / J        --> |sum_j S_j|^2 = |S_total|^2
-if is_incoherent
-    normFactor = 1 / sqrt(J);
-else
-    normFactor = 1 / J;
+if coh_mode == "partial"
+    assert(Lc > 0 && isfinite(Lc), ...
+        '[acbeam.synthetic.line] For coherence="partial", options.coherenceLength (Lc) must be positive and finite.');
+    vec_line = r_oj - r_oj(1, :);
+    s_coord  = sqrt(sum(vec_line.^2, 2)); % [J x 1] curvilinear coordinate along the line
+    if use_gpu
+        s_coord = gpuArray(s_coord);
+    end
+    delta_s = abs(s_coord - s_coord.');   % [J x J] inter-source separation |y_i - y_k|
+    
+    if options.coherenceModel == "gaussian"
+        Gamma = exp(-(delta_s ./ Lc).^2);
+    else
+        Gamma = exp(-(delta_s ./ Lc));
+    end
+    
+    if options.normalizationMode == "power_sum"
+        Gamma_norm = Gamma / J;
+    else
+        Gamma_norm = Gamma / sum(Gamma, 'all');
+    end
 end
 
+% =========================================================================
+% STEP 4: Assemble CSM across frequencies
+% =========================================================================
 for k = 1:Nf
     f = fvec(k);
     if isscalar(options.amplitude)
-        Sk = options.amplitude * normFactor;
+        S_tot = options.amplitude;
     else
-        Sk = options.amplitude(k) * normFactor;
+        S_tot = options.amplitude(k);
     end
     
-    % Matriz de pressão complexa: [J x M]
-    P = (Sk .* amp) .* exp(-1j * f * phase);
+    % Complex transfer matrix G: [M x J]
+    G = amp .* exp(-1j * f * phase);
     
-    if is_incoherent
-        % Incoerente: soma dos produtos cruzados das fontes pontuais
-        CSM(:, :, k) = P' * P;
+    if coh_mode == "incoherent"
+        % Incoherent (Lc -> 0): C = (|S_tot|^2 / J) * G * G^H
+        P = (S_tot / sqrt(J)) .* G; % [M x J]
+        CSM(:, :, k) = P * P';
+    elseif coh_mode == "coherent"
+        % Fully coherent (Lc -> inf): C = P_tot * P_tot^H
+        P_tot = (S_tot / J) .* sum(G, 2); % [M x 1]
+        CSM(:, :, k) = P_tot * P_tot';
     else
-        % Coerente: superposição linear das pressões
-        P_tot = sum(P, 1); % [1 x M]
-        CSM(:, :, k) = P_tot' * P_tot;
+        % Partially coherent (0 < Lc < inf): C = |S_tot|^2 * G * Gamma_norm * G^H
+        CSM(:, :, k) = (abs(S_tot)^2) .* (G * Gamma_norm * G');
     end
 end
 
@@ -143,12 +175,9 @@ if use_gpu && options.gather
 end
 
 % =========================================================================
-% PASSO 5: Calcular o Espectro Teórico de Referência (Ground-Truth)
-%   refSpec [1 x Nf] = 10 * log10( |S_total(f)|^2 / p_ref^2 ) em [dB/Hz]
-%   onde p_ref = 20e-6 Pa
-%   A potência total integrada é independente da discretização J:
-%     Incoerente: sum_j |S_total / sqrt(J)|^2 = J * (|S_total|^2 / J) = |S_total|^2
-%     Coerente:   |sum_j S_total / J|^2 = |J * (S_total / J)|^2 = |S_total|^2
+% STEP 5: Compute Theoretical Reference Spectrum (Ground-Truth)
+%   refSpec [1 x Nf] = 10 * log10( |S_total(f)|^2 / p_ref^2 ) in [dB/Hz]
+%   where p_ref = 20e-6 Pa
 % =========================================================================
 p_ref = 20e-6;
 

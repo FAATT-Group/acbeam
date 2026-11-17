@@ -217,13 +217,13 @@ where $A_{m,n} = |g_{m,n}(f)| = R_{on}/R_{mn}$ is the frequency-independent wave
 The steering vector $\mathbf{h}_n(f)$ is computed inside `+acbeam/+steering/monopole.m` using one of two normalization denominators, depending on the status of CSM Diagonal Removal (`cfg.proc.DiagonalRemove`):
 
 ### 1. Without Diagonal Removal (`DiagonalRemove = 0`)
-The steering vector is normalized to unit L2-norm $\left(|\mathbf{h}_n|^2 = 1\right)$. Following Equation (2) in the paper, the denominator is the square root of the sum of the squared amplitudes:
+Following Equation (2) in Amaral et al. (2019), the denominator is the square root of the full double summation over all microphone pairs:
 
-$$ \text{norm}(n) = \sqrt{\sum_{m=1}^M A_{m,n}^2} $$
+$$ \text{norm}(n) = \sqrt{\sum_{m=1}^M \sum_{m'=1}^M A_{m,n} A_{m',n}} = \sum_{m=1}^M A_{m,n} $$
 
 In MATLAB:
 ```matlab
-norm = sqrt(sum(A.^2, 1));
+norm = sum(A, 1);
 ```
 
 ### 2. With Diagonal Removal (`DiagonalRemove = 1`)
