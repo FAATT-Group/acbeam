@@ -418,6 +418,7 @@ cfg.proc.namingStyle    = 'compact';% 'compact' (default) | 'clean' | 'legacy'
 cfg.compute.use_gpu      = false;  % enable GPU acceleration
 cfg.compute.gpu_device   = 1;      % GPU device index
 cfg.compute.fallback_cpu = true;   % warn and fall back if GPU fails
+cfg.compute.compressOutput = true; % false: uncompressed CBF/DBF files, much faster I/O, ~1.5x larger
 
 % Plot
 cfg.plot.DR            = 6;        % dynamic range [dB]

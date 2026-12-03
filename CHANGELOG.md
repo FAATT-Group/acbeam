@@ -45,6 +45,10 @@ First public release planned as 1.0.0, together with the SoftwareX submission.
   normalized by the map of a unit monopole at the ROI centre computed with the
   same steering vectors and diagonal removal, instead of the full-CSM PSF, which
   underestimates the level increasingly with frequency.
+- `cfg.compute.compressOutput` (default `true`): with `false`, CBF/DBF map files
+  are created by `save -v7.3 -nocompression`, so checkpoint writes and partial
+  reads skip HDF5 deflate. For a 241 x 241 x 601 map, allocation plus writes
+  drop from 8.1 s to 1.1 s, for a file about 1.5 times larger.
 - Synthetic distributed line sources with partial coherence
   (`acbeam.synthetic.line`, `acbeam.synthetic.save`) and custom frequency vectors.
 - Utilities: microphone calibration, SCADAS and UFF readers, compact output
