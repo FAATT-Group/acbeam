@@ -20,9 +20,21 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 %
 %     S(f) = sum_{n ∈ ROI} b(n,f) / sum_{n ∈ ROI} PSF(n,f)
 %
-%   This follows the formulation of Amaral et al. (2019), Eq. (3),
-%   where the integrated map is normalized by the integrated PSF so
-%   that the spectrum level is independent of the array aperture.
+%   The PSF stored by acbeam.algorithms.cbf is the map of a unit point
+%   source computed from the full CSM with phase-only steering vectors.
+%   When the map was computed with diagonal removal
+%   (cfg.proc.DiagonalRemove = 1) and cfg.proc.PSFDiagonalRemove = true,
+%   the normalization uses instead the map of a unit monopole at the ROI
+%   centre computed over the ROI with the same steering vectors and the
+%   same diagonal removal as b (coherence weighting and hard-wall factor
+%   are not applied to it), and the signed sum of b:
+%
+%     S(f) = sum_{n ∈ ROI} b(n,f) / sum_{n ∈ ROI} h_n^H (g0 g0^H - diag) h_n
+%
+%   so that a point source at the ROI centre is recovered exactly. Without
+%   this option the stored PSF and |b| are used (previous behaviour),
+%   which underestimates the level increasingly with frequency when the
+%   diagonal is removed.
 %
 %   The ROI is defined by:
 %     center: [mesh.center + cfg.roi.DeltaX, mesh.center + cfg.roi.DeltaY]
@@ -43,6 +55,9 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 %                         recomputing (default: false)
 %   tag         string    custom ROI/spectrum identifier appended to filename (default: "")
 %   includeROI  logical   include ROI dimensions in filename (default: true)
+%   array       (:,3)     microphone positions for the PSF diagonal removal
+%                         (default: read from the file metadata, required
+%                         for files written before acbeam 1.0.0)
 %
 % OUTPUT
 %   spec         (:,1) double   frequency spectrum
@@ -85,6 +100,7 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
         options.load       (1,1) logical = false
         options.tag        (1,1) string = ""
         options.includeROI = []
+        options.array      double = []
     end
 
     arguments (Output)
@@ -123,15 +139,31 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     warnState = warning('off', 'acbeam:utils:filename:pathTooLong');
     cleanupWarn = onCleanup(@() warning(warnState));
 
+    % Diagonal removal in the PSF (cfg.proc.PSFDiagonalRemove), tagged in the file name
+    psfDR = isfield(cfg.proc, 'PSFDiagonalRemove') && cfg.proc.PSFDiagonalRemove ...
+            && cfg.proc.DiagonalRemove && cfg.proc.PSFNorm;
+    if isfield(cfg.proc, 'PSFDiagonalRemove') && cfg.proc.PSFDiagonalRemove && ~cfg.proc.DiagonalRemove
+        warning('acbeam:results:spectrum:psfDRwithoutDR', ...
+            'cfg.proc.PSFDiagonalRemove is ignored because cfg.proc.DiagonalRemove = 0.');
+    end
+    specTag = options.tag;
+    if psfDR
+        if specTag == ""
+            specTag = "psfDR";
+        else
+            specTag = specTag + "_psfDR";
+        end
+    end
+
     [~, savePath] = acbeam.utils.filename(cfg, name, options.method, ...
-        prefix="Spec_", dirpath=dirpath, tag=options.tag, includeROI=options.includeROI, checkExist=options.load);
+        prefix="Spec_", dirpath=dirpath, tag=specTag, includeROI=options.includeROI, checkExist=options.load);
 
     % ------------------------------------------------------------------
     % Load previously saved spectrum if requested
     % ------------------------------------------------------------------
     if options.load
         resolvedPath = savePath;
-        if ~isfile(resolvedPath)
+        if ~isfile(resolvedPath) && ~psfDR
             % Check if a legacy companion file exists without ROI tokens in filename
             legacyCandidate = acbeam.utils.filename(cfg, name, options.method, ...
                 prefix="Spec_", dirpath=dirpath, includeROI=false, checkExist=true);
@@ -288,9 +320,9 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     ix   = find(roi_x);
     b_size = size(mfData, 'b');
     if numel(b_size) == 2
-        b_roi = abs(mfData.b(iy, ix));    % [nRy x nRx]
+        b_roi = mfData.b(iy, ix);         % [nRy x nRx]
     else
-        b_roi = abs(mfData.b(iy, ix, :)); % [nRy x nRx x Nf]
+        b_roi = mfData.b(iy, ix, :);      % [nRy x nRx x Nf]
     end
 
     % ------------------------------------------------------------------
@@ -305,6 +337,13 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     %
     % sum over dims 1 and 2 (spatial), squeeze to [Nf x 1]
     % ------------------------------------------------------------------
+    % With PSF diagonal removal the signed map is integrated (consistent
+    % with PSF_DR), otherwise |b| as in previous versions.
+    if psfDR
+        b_roi = real(b_roi);
+    else
+        b_roi = abs(b_roi);
+    end
     spec = squeeze(sum(b_roi, [1 2]));      % [Nf x 1]
 
     % ------------------------------------------------------------------
@@ -324,8 +363,18 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
         else
             PSF_roi = abs(mfData.PSF(iy, ix, :));             % [nRy x nRx x Nf]
         end
+        if psfDR
+            PSF_roi = consistentPSF(mfData, mesh, iy, ix, [ref_x ref_y], freq, cfg, options.array);
+        end
         PSFnorm = squeeze(sum(PSF_roi, [1 2]));           % [Nf x 1]
         spec    = spec ./ PSFnorm;
+    end
+
+    if psfDR && any(spec <= 0)
+        warning('acbeam:results:spectrum:nonPositive', ...
+            '%d frequencies have a non-positive ROI integral with PSF diagonal removal; set to NaN.', ...
+            nnz(spec <= 0));
+        spec(spec <= 0) = NaN;
     end
 
     % ------------------------------------------------------------------
@@ -357,6 +406,7 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     specStruct.z           = cfg.mesh.z;
     specStruct.PSFNormVec  = PSFnorm;
     specStruct.PSFNormBool = cfg.proc.PSFNorm;
+    specStruct.PSFDiagonalRemove = psfDR;
     specStruct.todB        = options.todB;
     specStruct.method      = options.method;
     if options.tag ~= ""
@@ -371,4 +421,31 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
         matFileObj = matfile(savePath);
     end
 
+end
+
+
+function P = consistentPSF(mfData, mesh, iy, ix, centre, freq, cfg, array)
+% Map of a unit monopole at the ROI centre over the ROI points, with the
+% steering vectors and diagonal removal used for b. Returns [1 x 1 x Nf].
+    if isempty(array)
+        assert(ismember('meta', who(mfData)), 'acbeam:results:spectrum:array', ...
+            ['cfg.proc.PSFDiagonalRemove needs the microphone positions: the file has ' ...
+             'no metadata, pass array=positions.']);
+        meta  = mfData.meta;
+        array = meta.params.array;
+    end
+    sub.X = mesh.X(iy, ix);  sub.Y = mesh.Y(iy, ix);  sub.gridSize = size(sub.X);
+    src.X = centre(1);       src.Y = centre(2);       src.gridSize = [1 1];
+    Nf = numel(freq);
+    P  = zeros(1, 1, Nf);
+    for kb = 1:64:Nf
+        k  = kb:min(kb + 63, Nf);
+        h  = acbeam.steering.monopole(array, sub, cfg, frequency=freq(k), verbose=false);   % [M x Nroi x nf]
+        g0 = acbeam.steering.monopole(array, src, cfg, frequency=freq(k), ...
+                 normalized=false, verbose=false);                                         % [M x 1 x nf]
+        C0 = pagemtimes(g0, 'none', g0, 'ctranspose');                                     % [M x M x nf]
+        C0 = acbeam.csm.diagRemove(C0);
+        Pk = real(sum(conj(h) .* pagemtimes(C0, h), [1 2]));                               % [1 x 1 x nf]
+        P(1, 1, k) = gather(Pk);
+    end
 end

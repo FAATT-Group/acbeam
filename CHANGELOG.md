@@ -40,7 +40,11 @@ First public release planned as 1.0.0, together with the SoftwareX submission.
 - Point spread function and beamwidth (`acbeam.array.psf`,
   `acbeam.array.beamwidth`).
 - ROI-integrated spectra for several planes and ROIs (`acbeam.results.spectrum`)
-  and map inspection (`acbeam.results.map`).
+  and map inspection (`acbeam.results.map`). With `cfg.proc.PSFDiagonalRemove`
+  (default `false`) and diagonal removal, the ROI integral of the signed map is
+  normalized by the map of a unit monopole at the ROI centre computed with the
+  same steering vectors and diagonal removal, instead of the full-CSM PSF, which
+  underestimates the level increasingly with frequency.
 - Synthetic distributed line sources with partial coherence
   (`acbeam.synthetic.line`, `acbeam.synthetic.save`) and custom frequency vectors.
 - Utilities: microphone calibration, SCADAS and UFF readers, compact output
