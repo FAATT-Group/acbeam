@@ -13,6 +13,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
 First public release planned as 1.0.0, together with the SoftwareX submission.
 
+### Changed
+- Source code moved to `src/+acbeam` and license file renamed to `LICENSE.txt`
+  (SoftwareX repository layout). `install.m` registers `src/` and removes the
+  repository root left on the path by earlier installations: run `install`
+  again after updating.
+
 ### Added
 - Cross-spectral matrix estimation (`acbeam.csm.build`) with Welch averaging
   vectorized through cuFFT and batched GEMM (`pagemtimes`), strict Hermitian

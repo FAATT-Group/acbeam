@@ -22,9 +22,16 @@
 % -------------------------------------------------------------------------
 
 root = fileparts(mfilename('fullpath'));
+src  = fullfile(root, 'src');
 
-% Add only the repository root — MATLAB resolves +acbeam automatically
-addpath(root);
+% Installations before v1.0.0 registered the repository root (where +acbeam
+% used to live). Remove it so that only the src folder is on the path.
+if contains([pathsep, path, pathsep], [pathsep, root, pathsep])
+    rmpath(root);
+end
+
+% Add only the src folder — MATLAB resolves the +acbeam package automatically
+addpath(src);
 status = savepath();
 
 % If default savepath failed (common on Linux/macOS due to root permissions on matlabroot,

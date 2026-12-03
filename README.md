@@ -85,6 +85,8 @@ install
 
 After that, MATLAB remembers the path across sessions. No need to run `install` again unless you reinstall MATLAB.
 
+> **Upgrading from a version before 1.0.0:** the source code moved from the repository root to `src/`. Run `install` once more after pulling; it removes the old root entry from the path and registers `src/`.
+
 ### Linux and macOS Note (Persistent Path Permissions)
 
 On Linux and macOS, the system `pathdef.m` inside `/usr/local/MATLAB/...` is usually read-only. `install.m` handles this automatically by saving the path to your user folder (`userpath` or `~/matlab/pathdef.m`). Only if `install` reports that the path could not be saved, persist it manually:
@@ -101,7 +103,7 @@ On Linux and macOS, the system `pathdef.m` inside `/usr/local/MATLAB/...` is usu
 
 3. **Alternative (via `startup.m`):** You can also add the repository path to `~/matlab/startup.m`:
    ```matlab
-   addpath('~/libs/acbeam');
+   addpath('~/libs/acbeam/src');
    ```
 
 **To update the library** (development line, or before checking out a newer release):
@@ -237,7 +239,7 @@ $$ g_{m,n}(f) = \frac{R_{on}}{R_{mn}} e^{-j 2\pi f (t_e - t_0)} $$
 
 where $A_{m,n} = |g_{m,n}(f)| = R_{on}/R_{mn}$ is the frequency-independent wave propagation amplitude.
 
-The steering vector $\mathbf{h}_n(f)$ is computed inside `+acbeam/+steering/monopole.m` using one of two normalization denominators, depending on the status of CSM Diagonal Removal (`cfg.proc.DiagonalRemove`):
+The steering vector $\mathbf{h}_n(f)$ is computed inside `src/+acbeam/+steering/monopole.m` using one of two normalization denominators, depending on the status of CSM Diagonal Removal (`cfg.proc.DiagonalRemove`):
 
 ### 1. Without Diagonal Removal (`DiagonalRemove = 0`)
 Following Equation (2) in Amaral et al. (2019), the denominator is the square root of the full double summation over all microphone pairs:
@@ -263,7 +265,7 @@ In MATLAB:
 norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
 ```
 
-This normalization is applied natively to the steering vector when generating it. This simplifies the conventional beamforming calculation inside the loop of `+acbeam/+algorithms/cbf.m` to the standard formulation:
+This normalization is applied natively to the steering vector when generating it. This simplifies the conventional beamforming calculation inside the loop of `src/+acbeam/+algorithms/cbf.m` to the standard formulation:
 
 $$ b_n(f) = \mathbf{h}_n(f)^H \mathbf{CSM}(f) \mathbf{h}_n(f) $$
 
@@ -299,9 +301,11 @@ Files written by versions without `meta` are still read and resumed. The file na
 ```
 acbeam/
 │
-├── install.m                       run once after cloning
+├── install.m                       run once after cloning (adds src/ to the path)
+├── tests/                          test suites
+├── examples/                       usage examples per sub-package
 │
-└── +acbeam/
+└── src/+acbeam/
     │
     ├── config.m                    classdef — configuration object
     │     acbeam.config()           create with defaults
@@ -477,7 +481,7 @@ GPU comparisons are skipped automatically when no GPU is available.
 
 ## Contributing and Versioning
 
-New methods are added as functions in `+acbeam/+algorithms/` that reuse the shared building blocks (`acbeam.io.Checkpoint`, `acbeam.csm.preprocess`, steering vectors). `acbeam.algorithms.cbf` is the reference implementation. See [CONTRIBUTING.md](CONTRIBUTING.md).
+New methods are added as functions in `src/+acbeam/+algorithms/` that reuse the shared building blocks (`acbeam.io.Checkpoint`, `acbeam.csm.preprocess`, steering vectors). `acbeam.algorithms.cbf` is the reference implementation. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Development happens on short-lived branches merged into `main` through pull requests. Versions follow [Semantic Versioning](https://semver.org): PATCH for fixes, MINOR for new methods or features, MAJOR for incompatible changes to the API or to the output file format. Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
@@ -522,4 +526,4 @@ The authors acknowledge the financial support provided by the São Paulo Researc
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see the [LICENSE.txt](LICENSE.txt) file for details.

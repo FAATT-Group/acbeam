@@ -2,7 +2,7 @@
 
 ## Adding a beamforming method
 
-Each method is a single function in `+acbeam/+algorithms/` that owns its own
+Each method is a single function in `src/+acbeam/+algorithms/` that owns its own
 computation loop. The library provides the pieces that every method needs, so
 a new method only writes its mathematics.
 
@@ -18,7 +18,7 @@ a new method only writes its mathematics.
 
 ### Per-frequency methods (CBF-like)
 
-Copy `+acbeam/+algorithms/cbf.m`, which is the reference implementation, and
+Copy `src/+acbeam/+algorithms/cbf.m`, which is the reference implementation, and
 change:
 
 1. the method label (`"CBF"`) in `outputPath`, `buildMeta` and the messages;
