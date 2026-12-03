@@ -8,41 +8,50 @@ function h = dipole(array, mesh, cfg, options)
 %   h = acbeam.steering.dipole(array, mesh, cfg, frequency=fvec(kb:k_end))
 %
 % DESCRIPTION
-%   Computes the steering vector h [M x Ngrid x Nf] for compact dipole
-%   acoustic sources according to the rigorous convective formulation of
-%   Eq. (26) in Liu, Quayle, Dowling & Sijtsma (2008).
+%   Computes the steering vector h [M x Ngrid x Nf] for compact dipoles of
+%   prescribed axis n, following the dipole transfer vector of Eq. (26) in
+%   Liu, Quayle, Dowling & Sijtsma (2008).
 %
-%   The dipole steering vector is obtained by multiplying the baseline
-%   convective monopole steering vector by the dipole characteristic term DPL:
+%   The dipole transfer function is the convective monopole transfer
+%   function g_mono = A * exp(-j*omega*(te - t0)) (acbeam.steering.monopole,
+%   unnormalized) multiplied by a dimensionless directivity D:
 %
-%     h_dipole(m, n, f) = DPL(m, n, f) .* h_monopole(m, n, f)
+%     g(m, n, f) = D(m, n) * g_mono(m, n, f)
+%     D(m, n)    = j * c * [ n . nabla(Delta te)(m, n) ]
 %
-%   where:
-%     DPL(m, n, f) = -1i * omega(f) * [ (l / l) . nabla(Delta te) ]
-%                  = -1i * 2*pi*f * [ n_unit . nabla(Delta te) ]
+%   D is the dipole characteristic term of Liu et al. (2008, Eq. 18),
+%   DPL = -j*omega*l.nabla(Delta te), divided by the factor omega*l/c. It
+%   equals cos(theta) for Mach = 0, so |D| = 1 in the dipole direction.
 %
-%   The spatial gradient of the emission time delay nabla(Delta te) accounts
-%   for uniform convective flow (Mach number vector M = [Mx, My, Mz]):
+%   The gradient of the emission time delay follows Liu et al. (2008,
+%   Eqs. 13-15), with r = x_m - xi_n and the flow vector M:
 %
-%     1. Convective distance:
-%          r_alpha = sqrt( (M . r)^2 + beta^2 * r^2 )
-%        where beta^2 = 1 - ||M||^2, r = ||x_m - xi_n||_2.
+%     r_alpha         = sqrt( (M . r)^2 + beta^2 * |r|^2 ),  beta^2 = 1 - |M|^2
+%     nabla(r_alpha)  = [ (M . r) * M + beta^2 * r ] / r_alpha
+%     nabla(Delta te) = [ -M + nabla(r_alpha) ] / (c * beta^2)
 %
-%     2. Spatial gradient of convective distance:
-%          nabla(r_alpha) = [ (M . r) * M + beta^2 * r ] / r_alpha
+%   The flow vector follows the convention of acbeam.steering.monopole:
+%   cfg.physics.Mach > 0 is a flow towards -x in the array coordinates,
+%   i.e. M = [-Mach, 0, 0] (towards +x in the wind-tunnel frame after
+%   the flipX of acbeam.results.map).
 %
-%     3. Spatial gradient of emission time delay:
-%          nabla(Delta te) = [ -M + nabla(r_alpha) ] / (c * beta^2)
+%   Normalization (normalized = true) is applied to the full dipole
+%   vector g, in the form of Sijtsma (2004), so that a dipole field
+%   p = s * g gives b = h^H C h = |s|^2 exactly, for any orientation:
 %
-%   In the limit of zero flow (Mach = 0), this simplifies analytically to:
-%     nabla(Delta te) = (r / r) / c = e_r / c
-%     DPL             = -1i * (omega / c) * (n_unit . e_r) = -1i * k * cos(theta)
+%     h = g / sum_m |g_m|^2                                  (DR off)
+%     h = g / sqrt( (sum_m |g_m|^2)^2 - sum_m |g_m|^4 )      (DR on)
 %
-%   This formulation accurately preserves:
-%     - The exact "figure-of-8" dipole directivity in arbitrary convective flow.
-%     - The 180-degree phase inversion across the dipole nodal plane.
-%     - The exact physical scaling with acoustic wavenumber k = omega / c.
-%     - Perfect phase alignment and focal source reconstruction in DBF.
+%   The source level is therefore the pressure squared that the dipole
+%   produces at the reference distance R_on (grid point to array origin)
+%   in its direction of maximum radiation. For a dipole radiating normal
+%   to the array it is close to the CBF (monopole) level.
+%
+%   Applying DPL to the already normalized monopole vector (versions
+%   before 1.0.0) gives levels scaled by about (omega/c)^2 and dependent
+%   on the dipole orientation. The monopole normalization of Amaral et
+%   al. (2019), sum_m |g_m|, is also not used here: with the strongly
+%   varying |D| of a dipole it biases the level by the mean of |D|.
 %
 % INPUT
 %   array   (:,3) double        microphone positions [x y z]             [m]
@@ -53,28 +62,22 @@ function h = dipole(array, mesh, cfg, options)
 %             .gridSize [1x2]   [Ny Nx]
 %   cfg     (1,1) acbeam.config configuration object
 %             .physics.c        speed of sound                           [m/s]
-%             .physics.Mach     freestream Mach number (scalar or 1x3)   [—]
+%             .physics.Mach     freestream Mach number (scalar)          [-]
 %             .mesh.z           array-to-scan-plane distance             [m]
+%             .proc.DiagonalRemove  selects the normalization above
 %             .freqVector       frequency vector (dependent property)    [Hz]
 %             .compute.use_gpu  enable GPU acceleration
 %
 % OPTIONS (name-value)
-%   normalized  logical         apply monopole normalization (default = true)
-%   dipole_axis double          unit dipole orientation vector [nx; ny; nz]
-%                               or [1 x 3] or [Ngrid x 3] (default = [0; 0; 1])
+%   normalized  logical         apply the normalization above (default = true)
+%   dipole_axis double          dipole orientation [nx ny nz] or [Ngrid x 3]
+%                               (default = [0; 0; 1])
 %   n_vec       double          alias for dipole_axis
 %   frequency   double          frequencies to evaluate [Hz] (default: cfg.freqVector)
 %   verbose     logical         print GPU messages (default = true)
 %
 % OUTPUT
-%   h   [M x Ngrid x Nf]        rigorous dipole steering vector (complex)
-%
-% NOTES
-%   - Leverages acbeam.steering.monopole for baseline wave propagation,
-%     convective delay, and array aperture normalization.
-%   - Vectorized across all microphones, grid points, and frequencies.
-%   - GPU acceleration executes natively without host-device transfer overhead
-%     when cfg.compute.use_gpu is enabled.
+%   h   [M x Ngrid x Nf]        dipole steering vector (complex)
 %
 % SEE ALSO
 %   acbeam.steering.monopole, acbeam.algorithms.dbf, acbeam.algorithms.cbf
@@ -84,9 +87,9 @@ function h = dipole(array, mesh, cfg, options)
 %   Beamforming correction for dipole measurement using two-dimensional
 %   microphone arrays. JASA, 124(1), 182-191. [Equations 13-18 and 26].
 %
-%   Sarradj, E. (2012). Three-Dimensional Acoustic Source Mapping with
-%   Different Beamforming Steering Vector Formulations. Advances in
-%   Acoustics and Vibration, 2012, 12.
+%   Sijtsma, P. (2004). Experimental techniques for identification and
+%   characterisation of noise sources. In Advances in Aeroacoustics and
+%   Applications, VKI Lecture Series 2004-05.
 
     arguments (Input)
         array (:,3) double
@@ -104,12 +107,12 @@ function h = dipole(array, mesh, cfg, options)
     end
 
     % ------------------------------------------------------------------
-    % 1. Baseline monopole steering vector
+    % 1. Baseline monopole transfer function (unnormalized)
     %
-    % Computes the convectively corrected monopole steering vector h_mono
-    % with aperture normalization and GPU acceleration as configured.
+    % g_mono = A * exp(-j*omega*(te - t0)), convective, on the configured
+    % device. The normalization is applied to the full dipole vector below.
     % ------------------------------------------------------------------
-    h = acbeam.steering.monopole(array, mesh, cfg, normalized=options.normalized, ...
+    h = acbeam.steering.monopole(array, mesh, cfg, normalized=false, ...
         frequency=options.frequency, verbose=options.verbose);
 
     % ------------------------------------------------------------------
@@ -119,11 +122,6 @@ function h = dipole(array, mesh, cfg, options)
     z         = cfg.mesh.z;        % array-to-scan-plane distance        [m]
     c         = cfg.physics.c;     % speed of sound                      [m/s]
     Ma        = cfg.physics.Mach;  % freestream Mach number              [—]
-    if isempty(options.frequency)
-        frequency = cfg.freqVector;    % [1 x Nf]                        [Hz]
-    else
-        frequency = options.frequency;
-    end
 
     % Flatten grid — [Ngrid x 3]
     X     = mesh.X(:);
@@ -143,7 +141,6 @@ function h = dipole(array, mesh, cfg, options)
     if is_gpu
         grid_points = gpuArray(grid_points);
         array       = gpuArray(array);
-        frequency   = gpuArray(frequency);
     end
 
     % ------------------------------------------------------------------
@@ -201,25 +198,18 @@ function h = dipole(array, mesh, cfg, options)
     % ------------------------------------------------------------------
     % 6. Convective parameters and convective distance (r * alpha)
     %
-    % Following Eq. (13) of Liu, Quayle, Dowling & Sijtsma (2008):
+    % Following Eq. (13) of Liu, Quayle, Dowling & Sijtsma (2008), with
+    % r = x_m - xi_n (microphone minus grid point):
     %
     %   beta^2  = 1 - ||M||^2
     %   r_alpha = sqrt( (M . r)^2 + beta^2 * r^2 )
     %
-    % For mean flow along the x-axis (M = [Ma, 0, 0]):
-    %   M . r   = Ma * rx
-    %   r_alpha = sqrt( rx^2 + beta^2 * (ry^2 + rz^2) )
+    % Flow convention of acbeam.steering.monopole: Mach > 0 is a flow
+    % towards -x in the array coordinates, so M = [-Mach, 0, 0].
     % ------------------------------------------------------------------
-    M_vec = reshape(Ma, 1, []);
-    if isscalar(M_vec)
-        Mx = M_vec(1);
-        My = zeros(1, 1, 'like', rx);
-        Mz = zeros(1, 1, 'like', rx);
-    else
-        Mx = M_vec(1);
-        My = M_vec(2);
-        Mz = M_vec(3);
-    end
+    Mx = -Ma;
+    My = zeros(1, 1, 'like', rx);
+    Mz = zeros(1, 1, 'like', rx);
     M_sq  = Mx.^2 + My.^2 + Mz.^2;
     beta2 = 1 - M_sq;
 
@@ -280,32 +270,33 @@ function h = dipole(array, mesh, cfg, options)
     end
 
     % ------------------------------------------------------------------
-    % 10. Dipole characteristic term (DPL) — broadcasting over frequency
+    % 10. Dimensionless dipole directivity and transfer function (Eq. 26)
     %
-    % Following Eq. (18) and Eq. (26) of Liu, Quayle, Dowling & Sijtsma (2008):
+    %   D(m, n)    = j * c * [ n_unit . nabla(Delta te) ]   (= cos(theta) at Mach = 0)
+    %   g(m, n, f) = D(m, n) * g_mono(m, n, f)
     %
-    %   DPL(m, n, f) = -1i * omega(f) * [ n_unit . nabla(Delta te) ]
-    %
-    % where:
-    %   omega(f) = 2 * pi * f
-    %
-    % Shapes:
-    %   proj_3d  : [M x Ngrid x 1]
-    %   omega_3d : [1 x 1 x Nf]
-    %   DPL      : [M x Ngrid x Nf]
+    % D is DPL = -j*omega*l.nabla(Delta te) (Eq. 18) divided by omega*l/c,
+    % so the dipole level is referred to its direction of maximum radiation.
     % ------------------------------------------------------------------
-    omega_3d = reshape(2 * pi * frequency, 1, 1, []);           % [1 x 1 x Nf]
-    proj_3d  = reshape(proj, M, Ngrid, 1);                      % [M x Ngrid x 1]
-
-    DPL = -1i .* omega_3d .* proj_3d;                           % [M x Ngrid x Nf]
+    D = 1i .* c .* reshape(proj, M, Ngrid, 1);                  % [M x Ngrid x 1]
+    h = D .* h;                                                  % [M x Ngrid x Nf]
 
     % ------------------------------------------------------------------
-    % 11. Apply dipole correction to monopole steering vector (Eq. 26)
+    % 11. Normalization of the full dipole vector (Sijtsma form)
     %
-    %   h_dipole(m, n, f) = DPL(m, n, f) .* h_monopole(m, n, f)
+    %   DR off: h = g / sum_m |g_m|^2
+    %   DR on : h = g / sqrt( (sum_m |g_m|^2)^2 - sum_m |g_m|^4 )
     %
-    % Shape: [M x Ngrid x Nf]
+    % A dipole field p = s * g then gives b = h^H C h = |s|^2 exactly.
     % ------------------------------------------------------------------
-    h = DPL .* h;
+    if options.normalized
+        g2 = abs(h).^2;                                          % [M x Ngrid x Nf]
+        if isfield(cfg.proc, 'DiagonalRemove') && cfg.proc.DiagonalRemove
+            nrm = sqrt(sum(g2, 1).^2 - sum(g2.^2, 1));           % [1 x Ngrid x Nf]
+        else
+            nrm = sum(g2, 1);                                    % [1 x Ngrid x Nf]
+        end
+        h = h ./ nrm;
+    end
 
 end
