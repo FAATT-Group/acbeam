@@ -15,6 +15,8 @@ function test_checkpoint()
 %   10. "final" mode: interrupted .partial discarded, atomic finalize
 %   11. Positional signatures and GPU vs CPU (if a GPU is available)
 %   12. DBF: kernel vs direct computation, resume, dipole_axis in meta
+%   13. Uncompressed output (cfg.compute.compressOutput = false): same
+%       data, uncompressed HDF5 datasets, bit-exact resume
 
     fprintf('=================================================================\n');
     fprintf('=== RUNNING test_checkpoint VALIDATION SUITE                  ===\n');
@@ -64,7 +66,7 @@ function test_checkpoint()
     meta = acbeam.io.Checkpoint.buildMeta("CBF", cfg, array_coords, mesh);
 
     %% 1. Unit lifecycle
-    fprintf('[TEST 1/12] Checkpoint unit lifecycle...\n');
+    fprintf('[TEST 1/13] Checkpoint unit lifecycle...\n');
     f1 = fullfile(test_dir, 'unit.mat');
     ck = acbeam.io.Checkpoint(f1, caller="Test", meta=meta);
     ck.declare("b", [Ny Nx Nf], class="single", complex=true, progressDim=3);
@@ -84,7 +86,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 2. 0-byte file
-    fprintf('[TEST 2/12] 0-byte file self-healing...\n');
+    fprintf('[TEST 2/13] 0-byte file self-healing...\n');
     [run2, p2] = setup_test_run(test_dir, 'zero_byte_run', cfg, CSM_synth, "CBF");
     fclose(fopen(p2, 'w'));
     quiet(@() acbeam.algorithms.cbf(run2, array_coords, mesh, cfg, saveBatch=4, startFrom='latestFreq'));
@@ -93,7 +95,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 3. File without latestFreqIdx
-    fprintf('[TEST 3/12] File without latestFreqIdx...\n');
+    fprintf('[TEST 3/13] File without latestFreqIdx...\n');
     [run3, p3] = setup_test_run(test_dir, 'noidx_run', cfg, CSM_synth, "CBF");
     dummy_var = 123; save(p3, 'dummy_var', '-v7.3');
     quiet(@() acbeam.algorithms.cbf(run3, array_coords, mesh, cfg, saveBatch=4, startFrom='latestFreq'));
@@ -107,7 +109,7 @@ function test_checkpoint()
     Ref = load(pRef);
 
     %% 4. Legacy partial file (no meta)
-    fprintf('[TEST 4/12] Legacy file without meta resumed bit-exactly...\n');
+    fprintf('[TEST 4/13] Legacy file without meta resumed bit-exactly...\n');
     [run4, p4] = setup_test_run(test_dir, 'legacy_run', cfg, CSM_synth, "CBF");
     mf = matfile(p4, 'Writable', true);
     mf.b = complex(zeros(Ny, Nx, Nf, 'single'));
@@ -121,7 +123,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 5. Interrupted new-format file
-    fprintf('[TEST 5/12] Interrupted new-format file resumed bit-exactly...\n');
+    fprintf('[TEST 5/13] Interrupted new-format file resumed bit-exactly...\n');
     [run5, p5] = setup_test_run(test_dir, 'resume_run', cfg, CSM_synth, "CBF");
     copyfile(pRef, p5);
     mf = matfile(p5, 'Writable', true);
@@ -134,7 +136,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 6. Idempotency
-    fprintf('[TEST 6/12] Idempotency on a completed file...\n');
+    fprintf('[TEST 6/13] Idempotency on a completed file...\n');
     d0 = dir(p5);
     acbeam.algorithms.cbf(run5, array_coords, mesh, cfg, saveBatch=4, startFrom='latestFreq');
     d1 = dir(p5);
@@ -142,7 +144,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 7. Meta mismatch
-    fprintf('[TEST 7/12] Parameter mismatch handling...\n');
+    fprintf('[TEST 7/13] Parameter mismatch handling...\n');
     cfgNoCW = cfg; cfgNoCW.proc.CW = 0;
     [runFresh, pFresh] = setup_test_run(test_dir, 'nocw_ref', cfgNoCW, CSM_synth, "CBF");
     acbeam.algorithms.cbf(runFresh, array_coords, mesh, cfgNoCW, saveBatch=4);
@@ -165,7 +167,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 8. Nf = 1
-    fprintf('[TEST 8/12] Single frequency 2D output...\n');
+    fprintf('[TEST 8/13] Single frequency 2D output...\n');
     cfg1 = cfg; cfg1.freq.fRange = [1000 1000];
     mesh1 = acbeam.mesh.build(cfg1);
     [run8, p8] = setup_test_run(test_dir, 'single_freq_run', cfg1, CSM_synth(:, :, 1), "CBF");
@@ -176,7 +178,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 9. Several outputs, 4D
-    fprintf('[TEST 9/12] Several outputs and 4D progressDim...\n');
+    fprintf('[TEST 9/13] Several outputs and 4D progressDim...\n');
     for nfT = [Nf 1]
         f9 = fullfile(test_dir, sprintf('multi_%d.mat', nfT));
         ck = acbeam.io.Checkpoint(f9, meta=meta);
@@ -208,7 +210,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 10. "final" mode
-    fprintf('[TEST 10/12] "final" mode atomic write...\n');
+    fprintf('[TEST 10/13] "final" mode atomic write...\n');
     f10 = fullfile(test_dir, 'final.mat');
     ck = acbeam.io.Checkpoint(f10, mode="final", meta=meta);
     ck.declare("b", [Ny Nx Nf]);
@@ -228,7 +230,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 11. Signatures and GPU
-    fprintf('[TEST 11/12] Positional signatures and GPU execution...\n');
+    fprintf('[TEST 11/13] Positional signatures and GPU execution...\n');
     acbeam.algorithms.cbf(runRef, randn(100, M), array_coords, mesh, cfg, saveBatch=4, startFrom='latestFreq');
     acbeam.algorithms.cbf(runRef, array_coords, mesh, cfg, data=randn(100, M), saveBatch=4, startFrom='latestFreq');
     if canUseGPU()
@@ -244,7 +246,7 @@ function test_checkpoint()
     fprintf('  -> passed.\n');
 
     %% 12. DBF
-    fprintf('[TEST 12/12] DBF with fixed orientation...\n');
+    fprintf('[TEST 12/13] DBF with fixed orientation...\n');
     ax = [0; 0; 1];
     [runD, pD] = setup_test_run(test_dir, 'dbf_run', cfg, CSM_synth, "DBF");
     acbeam.algorithms.dbf(runD, array_coords, mesh, cfg, saveBatch=4, dipole_axis=ax);
@@ -268,8 +270,29 @@ function test_checkpoint()
     assert(isequal(D2.dipole_axis, [1; 0; 0]) && ~isequal(D2.b, D.b), 'Axis change did not trigger recomputation.');
     fprintf('  -> DBF matches direct computation (rel. diff %.2e), passed.\n', dD);
 
+    %% 13. Uncompressed output
+    fprintf('[TEST 13/13] Uncompressed output, bit-exact resume...\n');
+    cfgU = cfg;
+    cfgU.compute.compressOutput = false;
+    [runU, pU] = setup_test_run(test_dir, 'uncompressed_run', cfgU, CSM_synth, "CBF");
+    acbeam.algorithms.cbf(runU, array_coords, mesh, cfgU, saveBatch=4, startFrom='firstFreq');
+    U = load(pU);
+    assert(isequal(U.b, Ref.b) && isequal(U.PSF, Ref.PSF) && isequal(U.fvec, Ref.fvec) ...
+        && U.latestFreqIdx == Nf, 'Uncompressed output differs from the compressed one.');
+    assert(deflateLevel(pU, '/b') == 0 && deflateLevel(pU, '/PSF') == 0, ...
+        'Datasets of the uncompressed output are compressed.');
+    assert(deflateLevel(pRef, '/b') > 0, 'Default output is expected to be compressed.');
+    mf = matfile(pU, 'Writable', true);
+    mf.b(:, :, 9:Nf) = complex(zeros(Ny, Nx, Nf - 8, 'single'));
+    mf.latestFreqIdx = 8;
+    clear mf
+    acbeam.algorithms.cbf(runU, array_coords, mesh, cfgU, saveBatch=4, startFrom='latestFreq');
+    assert(isequal(loadB(pU), Ref.b), 'Uncompressed resume is not bit-exact.');
+    assert(deflateLevel(pU, '/b') == 0, 'Resume compressed the uncompressed dataset.');
+    fprintf('  -> passed.\n');
+
     fprintf('\n=================================================================\n');
-    fprintf('=== ALL 12 CHECKPOINT TESTS PASSED                            ===\n');
+    fprintf('=== ALL 13 CHECKPOINT TESTS PASSED                            ===\n');
     fprintf('=================================================================\n');
 end
 
@@ -280,6 +303,16 @@ function [run_mat, save_path] = setup_test_run(test_dir, run_name, cfg, CSM, met
     csm_name = sprintf('CSM_%dHz_Overlap_%.2f_%s.mat', cfg.freq.SampleRate, cfg.freq.BlockOverlap, run_name);
     save(fullfile(run_dir, csm_name), 'CSM', '-v7.3');
     save_path = acbeam.utils.outputPath(run_mat, method, cfg);
+end
+
+function lvl = deflateLevel(file, name)
+    % Deflate level of a dataset of a v7.3 MAT-file (0 = stored uncompressed;
+    % save -nocompression keeps the deflate filter with level 0).
+    info = h5info(file, name);
+    lvl = 0;
+    for f = info.Filters(:).'
+        if strcmpi(f.Name, 'deflate'), lvl = double(f.Data); end
+    end
 end
 
 function b = loadB(f)

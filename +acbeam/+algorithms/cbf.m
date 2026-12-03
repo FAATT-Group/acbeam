@@ -153,7 +153,8 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
     Nx   = mesh.gridSize(2);
 
     ck = acbeam.io.Checkpoint(save_path, startFrom=options.startFrom, caller=caller, ...
-        meta=acbeam.io.Checkpoint.buildMeta("CBF", cfg, array, mesh));
+        meta=acbeam.io.Checkpoint.buildMeta("CBF", cfg, array, mesh), ...
+        compress=~isfield(cfg.compute, 'compressOutput') || cfg.compute.compressOutput);
     ck.declare("b", [Ny Nx Nf], class="single", complex=true, progressDim=3);
     k0 = ck.prepare(Nf);
 

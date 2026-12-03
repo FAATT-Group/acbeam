@@ -145,9 +145,13 @@ classdef config
             ...                        %   true  = use gpuArray()
             ...                        %           requires Parallel Computing Toolbox
             'gpu_device',   1,     ... % GPU device index (if multiple GPUs)
-            'fallback_cpu', true   ... % on GPU failure:
-            )                          %   true  = warn + continue on CPU (default)
-                                       %   false = throw error and stop
+            'fallback_cpu', true,  ... % on GPU failure:
+            ...                        %   true  = warn + continue on CPU (default)
+            ...                        %   false = throw error and stop
+            'compressOutput', true ... % HDF5 compression of the CBF/DBF map files
+            )                          %   true  = compressed (default, smaller files)
+                                       %   false = uncompressed: much faster writes and
+                                       %           partial reads, files about 1.5x larger
 
         % ------------------------------------------------------------------
         % Visualization and export
@@ -372,6 +376,9 @@ classdef config
             fprintf('    gpu_device     = %d\n',               cfg.compute.gpu_device);
             fprintf('    fallback_cpu   = %d\n',               cfg.compute.fallback_cpu);
             end
+            if isfield(cfg.compute, 'compressOutput')
+            fprintf('    compressOutput = %d\n',               cfg.compute.compressOutput);
+            end
             fprintf('%s\n\n', repmat('=', 1, 48));
         end
 
@@ -510,6 +517,10 @@ classdef config
                 '[acbeam.config] compute.gpu_device must be a positive integer. Got: %g', c.gpu_device);
             assert(islogical(c.fallback_cpu) || ismember(c.fallback_cpu, [0 1]), ...
                 '[acbeam.config] compute.fallback_cpu must be true or false.');
+            if isfield(c, 'compressOutput')
+                assert(islogical(c.compressOutput) || ismember(c.compressOutput, [0 1]), ...
+                    '[acbeam.config] compute.compressOutput must be true or false.');
+            end
         end
 
         function check_plot_(p)
