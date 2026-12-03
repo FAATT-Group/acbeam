@@ -112,7 +112,8 @@ function dbf(run_file, arg2, arg3, arg4, varargin)
 
     meta = acbeam.io.Checkpoint.buildMeta("DBF", cfg, array, mesh, ...
         struct('dipole_axis', options.dipole_axis));
-    ck = acbeam.io.Checkpoint(save_path, startFrom=options.startFrom, caller=caller, meta=meta);
+    ck = acbeam.io.Checkpoint(save_path, startFrom=options.startFrom, caller=caller, meta=meta, ...
+        compress=~isfield(cfg.compute, 'compressOutput') || cfg.compute.compressOutput);
     ck.declare("b", [Ny Nx Nf], class="single", complex=true, progressDim=3);
     k0 = ck.prepare(Nf);
 
