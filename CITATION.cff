@@ -5,10 +5,12 @@ type: software
 authors:
   - given-names: Widmark Kauê Silva
     family-names: Cardoso
+    orcid: "https://orcid.org/0009-0002-3016-7023"
     affiliation: "Aeronautics Division, Instituto Tecnológico de Aeronáutica (ITA), São José dos Campos, Brazil"
   - given-names: Filipe Ramos
     name-particle: do
     family-names: Amaral
+    orcid: "https://orcid.org/0000-0003-1158-3216"
     affiliation: "Mechanical Engineering Division, Instituto Tecnológico de Aeronáutica (ITA), São José dos Campos, Brazil"
 repository-code: "https://github.com/FATT-Group/acoustic-beamforming"
 license: MIT
