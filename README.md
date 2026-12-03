@@ -1,6 +1,6 @@
 # acbeam — Acoustic Beamforming Library for MATLAB
 
-A reusable MATLAB library for frequency-domain acoustic beamforming with microphone arrays: conventional beamforming (CBF), dipole beamforming with prescribed orientation (DBF, experimental), and the building blocks to add new methods. Designed to be installed once and used across multiple projects without copying code.
+A reusable MATLAB library for frequency-domain acoustic beamforming with microphone arrays: conventional beamforming (CBF), dipole beamforming with prescribed orientation (DBF), and the building blocks to add new methods. Designed to be installed once and used across multiple projects without copying code.
 
 ---
 
@@ -28,7 +28,7 @@ A reusable MATLAB library for frequency-domain acoustic beamforming with microph
 
 ## Overview
 
-`acbeam` computes acoustic source maps from microphone array measurements in the frequency domain. The reference method is **Conventional Beamforming (CBF)**, which estimates the acoustic power spectral density at each point of a scan plane by steering the array toward that point and filtering the measured Cross-Spectral Matrix (CSM). **Dipole Beamforming (DBF)** with a prescribed dipole axis (Liu et al., 2008) is available as an experimental method.
+`acbeam` computes acoustic source maps from microphone array measurements in the frequency domain. The reference method is **Conventional Beamforming (CBF)**, which estimates the acoustic power spectral density at each point of a scan plane by steering the array toward that point and filtering the measured Cross-Spectral Matrix (CSM). **Dipole Beamforming (DBF)** with a prescribed dipole axis (Liu et al., 2008) is also available, validated against the simulations of Liu et al. (see [`examples/validation/dbf_liu2008/REPORT.md`](examples/validation/dbf_liu2008/REPORT.md)).
 
 The library is organized as a MATLAB package (`+acbeam`) with sub-packages for each processing stage. It is designed to be a reusable dependency, installed once and used from any project folder without copying files.
 
@@ -336,7 +336,7 @@ acbeam/
     │
     ├── +algorithms/                beamforming algorithms
     │   ├── cbf.m                   Conventional Beamforming (reference implementation)
-    │   └── dbf.m                   Dipole Beamforming, fixed orientation (not yet validated)
+    │   └── dbf.m                   Dipole Beamforming, fixed orientation
     │                               (DAMAS, CLEAN-SC — future; see CONTRIBUTING.md)
     │
     ├── +io/                        output files
@@ -464,11 +464,12 @@ The heaviest operations (multidimensional FFT and batched tensor products in the
 
 ```matlab
 addpath(fullfile(pwd, 'tests'));
-test_checkpoint                       % file handling, resume, CBF and DBF
-runtests('test_smart_naming')         % output file naming
-test_steering_and_cbf_verification    % steering vectors and CBF
-test_synthetic_and_custom_freq        % synthetic sources, custom frequencies
-test_csm_build_e2e                    % CSM estimation, GPU and CPU
+test_checkpoint                                % file handling, resume, CBF and DBF
+test_dipole_steering                           % dipole steering vector vs Liu et al. (2008)
+runtests('test_smart_naming')                  % output file naming
+runtests('test_steering_and_cbf_verification') % steering vectors and CBF
+runtests('test_synthetic_and_custom_freq')     % synthetic sources, custom frequencies
+test_csm_build_e2e                             % CSM estimation, GPU and CPU
 ```
 
 GPU comparisons are skipped automatically when no GPU is available.

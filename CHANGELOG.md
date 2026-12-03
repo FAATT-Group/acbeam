@@ -23,11 +23,16 @@ First public release planned as 1.0.0, together with the SoftwareX submission.
   and hard-wall correction in a single call).
 - Convective monopole steering vectors (`acbeam.steering.monopole`) and compact
   dipole steering vectors with prescribed axis (`acbeam.steering.dipole`,
-  Liu et al. 2008, Eq. 26), both evaluated in frequency batches.
+  Liu et al. 2008, Eq. 26), both evaluated in frequency batches. The dipole
+  vector uses a dimensionless directivity and the normalization of the full
+  vector (Sijtsma form, with and without diagonal removal), so DBF returns
+  the dipole level in its direction of maximum radiation, independent of
+  orientation.
 - Conventional Beamforming (`acbeam.algorithms.cbf`), the reference
   implementation for new methods.
-- Dipole Beamforming with fixed orientation (`acbeam.algorithms.dbf`).
-  Experimental: not yet validated against reference data.
+- Dipole Beamforming with fixed orientation (`acbeam.algorithms.dbf`),
+  validated against the simulations of Liu et al. (2008), Tables II and V
+  (`examples/validation/dbf_liu2008/`).
 - `acbeam.io.Checkpoint`: v7.3 output files with partial writes, resume from
   the last saved frequency (`startFrom="latestFreq"`), recovery of empty or
   corrupt files, parameter signature (`meta`) checked on resume, several
@@ -41,4 +46,12 @@ First public release planned as 1.0.0, together with the SoftwareX submission.
 - Utilities: microphone calibration, SCADAS and UFF readers, compact output
   file naming within the Windows MAX_PATH limit, GPU device resolution with CPU
   fallback, and `install.m` with persistent path setup on Linux and macOS.
-- Test suites in `tests/` and contributor guide (`CONTRIBUTING.md`).
+- Test suites in `tests/` (including `test_dipole_steering`) and contributor
+  guide (`CONTRIBUTING.md`).
+
+### Fixed
+- Dipole steering vector (pre-release code): the dimensional term DPL was
+  applied after the monopole normalization, which scaled DBF levels by about
+  (omega/c)^2 and made them depend on the dipole orientation, and the time-delay
+  gradient used the opposite flow direction to `acbeam.steering.monopole`.
+  See `examples/validation/dbf_liu2008/REPORT.md`.
