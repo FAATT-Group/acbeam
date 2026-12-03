@@ -6,6 +6,7 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %   acbeam.algorithms.cbf(run_file, array, mesh, cfg, data=raw_data)
 %   acbeam.algorithms.cbf(run_file, data, array, mesh, cfg)
 %   acbeam.algorithms.cbf(run_file, array, mesh, cfg, saveBatch=128)
+%   acbeam.algorithms.cbf(run_file, array, mesh, cfg, startFrom="latestFreq")
 %
 % DESCRIPTION
 %   Computes the acoustic source map b(n,f) for each scan plane grid point
@@ -34,9 +35,16 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %     - PSF normalization                  (cfg.proc.PSFNorm)
 %     - GPU acceleration                   (cfg.compute.use_gpu)
 %
-%   Results are written to a versioned v7.3 matfile [Ny x Nx x Nf] using
-%   partial writes every saveBatch frequencies, so progress is preserved
-%   if the run is interrupted.
+%   Execution and Checkpointing:
+%     Results are written to a v7.3 matfile [Ny x Nx x Nf] through
+%     acbeam.io.Checkpoint, with partial writes every saveBatch frequencies,
+%     so an interrupted run resumes with startFrom="latestFreq". A completed
+%     file is skipped, and a file computed with different parameters is
+%     recomputed.
+%
+%   This function is also the reference implementation for new methods:
+%   copy it, keep the argument parsing, and replace the steering vector
+%   and the two lines of the beamforming kernel.
 %
 % INPUT
 %   run_file  (1,1) string        path/identifier used to resolve CSM and output folders
@@ -50,15 +58,14 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %
 % OPTIONS (name-value)
 %   data       (:,:) double   microphone time-series matrix [Nsamples x M]
-%   saveBatch  (1,1) double   number of frequencies to accumulate before
-%                             writing to disk (default: 64)
+%   saveBatch  (1,1) double   number of frequencies to process & save per batch (default: 64)
 %   startFrom  (1,1) string   controls how the processing starts
 %                             "firstFreq"  = starts from the first frequency (default)
 %                             "latestFreq" = resumes from the latest saved frequency
 % OUTPUT
 %   No direct return value. Saves to matfile (default 'compact' naming style):
 %     <run_dir>/<run_name>/CBF/CBF_<fs>k_ov<ov>_L<Lx>_<Ly>_d<dx>_<dy>_C<Cx>_<Cy>_z<z>.mat
-%     Variables: b [Ny x Nx x Nf], fvec [1 x Nf], mesh, z, PSF, latestFreqIdx
+%     Variables: b [Ny x Nx x Nf], fvec [1 x Nf], mesh, z, PSF, latestFreqIdx, meta
 %     (latestFreqIdx records checkpoint index for resumption via startFrom="latestFreq")
 %
 % EXAMPLE
@@ -75,6 +82,7 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %   acbeam.algorithms.cbf('data/run01.mat', array, mesh, cfg);
 %
 % SEE ALSO
+%   acbeam.io.Checkpoint, acbeam.csm.preprocess, acbeam.utils.resolveDevice,
 %   acbeam.csm.build, acbeam.csm.load, acbeam.steering.monopole,
 %   acbeam.array.psf, acbeam.csm.diagRemove, acbeam.csm.coherenceWeighting
 %
@@ -131,71 +139,31 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
         options.startFrom = string(p.Results.startFrom);
     end
 
+    caller = "acbeam.algorithms.cbf";
+
     % ------------------------------------------------------------------
-    % Resolve output path
+    % Output file and checkpoint
+    % Checked before any CSM work, so completed runs exit immediately
     % ------------------------------------------------------------------
-    [filepath, name, ~] = fileparts(run_file);
-    if filepath == ""
-        dirpathCBF = fullfile(pwd, name, 'CBF');
-    else
-        dirpathCBF = fullfile(filepath, name, 'CBF');
-    end
-    [~, ~, ~] = mkdir(dirpathCBF);
+    [save_path, nameFile] = acbeam.utils.outputPath(run_file, "CBF", cfg);
 
-    [nameCBF, save_path] = acbeam.utils.filename(cfg, name, 'CBF', dirpath=dirpathCBF);
+    fvec = cfg.freqVector;
+    Nf   = numel(fvec);
+    Ny   = mesh.gridSize(1);
+    Nx   = mesh.gridSize(2);
 
-    % Safeguard against corrupted or incomplete files from previous aborted runs
-    if exist(save_path, "file")
-        fileInfo = dir(save_path);
-        if ~isempty(fileInfo) && fileInfo.bytes == 0
-            warning('[acbeam.algorithms.cbf] Found empty (0-byte) file at: %s. Removing corrupt file.', save_path);
-            try, delete(save_path); catch, end
-            options.startFrom = 'firstFreq';
-        elseif isequal(options.startFrom, 'firstFreq')
-            % Starting fresh: remove any previous file to guarantee clean HDF5 allocation
-            try, delete(save_path); catch, end
-        elseif isequal(options.startFrom, 'latestFreq')
-            try
-                test_mf = matfile(save_path, 'Writable', true);
-                idx_check = test_mf.latestFreqIdx;
-                if idx_check <= 0
-                    clear test_mf;
-                    warning('[acbeam.algorithms.cbf] Incomplete file with latestFreqIdx <= 0: %s. Removing and recomputing.', save_path);
-                    try, delete(save_path); catch, end
-                    options.startFrom = 'firstFreq';
-                elseif idx_check >= numel(cfg.freqVector)
-                    clear test_mf;
-                    fprintf('[acbeam.algorithms.cbf] All %d frequencies already computed. Skipping %s.\n', ...
-                        numel(cfg.freqVector), nameCBF);
-                    return;
-                else
-                    % Verify the dataset chunk up to latestFreqIdx is readable and intact
-                    test_b = test_mf.b(1, 1, idx_check); %#ok<NASGU>
-                    clear test_mf test_b;
-                end
-            catch ME
-                clear test_mf;
-                warning('[acbeam.algorithms.cbf] Incomplete or corrupt file detected (%s): %s. Removing and recomputing.', ME.message, save_path);
-                try, delete(save_path); catch, end
-                options.startFrom = 'firstFreq';
-            end
-        end
-    end
+    ck = acbeam.io.Checkpoint(save_path, startFrom=options.startFrom, caller=caller, ...
+        meta=acbeam.io.Checkpoint.buildMeta("CBF", cfg, array, mesh));
+    ck.declare("b", [Ny Nx Nf], class="single", complex=true, progressDim=3);
+    k0 = ck.prepare(Nf);
 
-    if ~exist(save_path, "file")
-        options.startFrom = 'firstFreq';
+    if ck.isDone
+        fprintf('[%s] All %d frequencies already computed. Skipping %s.\n', caller, Nf, nameFile);
+        return;
     end
 
     % ------------------------------------------------------------------
-    % Parameters
-    % ------------------------------------------------------------------
-    fvec  = cfg.freqVector;
-    Nf    = numel(fvec);
-    Ny    = mesh.gridSize(1);
-    Nx    = mesh.gridSize(2);
-
-    % ------------------------------------------------------------------
-    % CSM — compute if requested, then load matfile object for partial reading
+    % CSM: compute if requested, then open the matfile for partial reading
     % ------------------------------------------------------------------
     if cfg.proc.CSMCalculus
         if isempty(options.data)
@@ -204,170 +172,48 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
             acbeam.csm.build(run_file, options.data, cfg);
         end
     end
-    CSM = acbeam.csm.load(run_file, cfg, 'k', -1);   % [M x M x Nf]
+    CSM = acbeam.csm.load(run_file, cfg, 'k', -1);   % matfile, CSM [M x M x Nf]
 
     % ------------------------------------------------------------------
-    % PSF computation
+    % Fresh run: allocate the file and store the PSF. The PSF is released
+    % right after, so the [Ny x Nx x Nf] array does not stay resident
+    % during the beamforming loop
     % ------------------------------------------------------------------
-    if isequal(options.startFrom, 'firstFreq')
-        PSF = acbeam.array.psf(array, mesh, cfg);   % [Ny x Nx x Nf]
+    if ck.isFresh
+        PSF = acbeam.array.psf(array, mesh, cfg);
+        ck.init(fvec=fvec, mesh=mesh, z=cfg.mesh.z, PSF=PSF);
+        clear PSF;
     end
 
-    % ------------------------------------------------------------------
-    % GPU setup
-    % ------------------------------------------------------------------
-    use_gpu = cfg.compute.use_gpu;
-    if use_gpu
-        try
-            g = gpuArray(ones(2)); %#ok<NASGU>
-            fprintf('[acbeam.algorithms.cbf] Running on GPU (device %d).\n', cfg.compute.gpu_device);
-            clear g
-        catch ME
-            if cfg.compute.fallback_cpu
-                warning('[acbeam.algorithms.cbf] GPU unavailable: %s. Falling back to CPU.', ME.message);
-                use_gpu = false;
-                cfg.compute.use_gpu = false;
-            else
-                rethrow(ME);
-            end
-        end
-    end
+    cfg = acbeam.utils.resolveDevice(cfg, caller);
 
     % ------------------------------------------------------------------
-    % Resolve conditional operations as function handles — evaluated
-    % once before the loop so no branching inside the hot path
+    % Beamforming loop: one batch of frequencies per iteration, written to
+    % disk at the end of each batch
     % ------------------------------------------------------------------
-
-    % diagonal removal
-    if cfg.proc.DiagonalRemove
-        apply_dr = @acbeam.csm.diagRemove;
-    else
-        apply_dr = @(x) x;
-    end
-
-    % coherence weighting — returns H_k weighted by [M x 1] vector
-    if cfg.proc.CW
-        apply_cw = @(CSM_k, H_k) H_k .* acbeam.csm.coherenceWeighting(CSM_k);
-    else
-        apply_cw = @(~, H_k) H_k;
-    end
-
-    % HardWall - Discount -6dB if the antenna is positioned on wall
-    DC = 1;
-    if cfg.proc.HardWall
-        DC = 10^(-0.6);
-    end
-
-    % ------------------------------------------------------------------
-    % Pre-allocate output matfile — enables partial writes per batch
-    % ------------------------------------------------------------------
-    mf = matfile(save_path, 'Writable', true);
-
-    k0 = 1;
-    switch options.startFrom
-        case 'firstFreq'
-            mf.b        = complex(zeros(Ny, Nx, Nf, 'single'));
-            mf.fvec     = fvec;
-            mf.mesh     = mesh;
-            mf.z        = cfg.mesh.z;
-            mf.PSF      = gather(PSF);
-            clear PSF;
-            mf.latestFreqIdx = 0;
-        case 'latestFreq'
-            saved_idx = mf.latestFreqIdx;
-            % If an older run initialized latestFreqIdx=1 on firstFreq before writing:
-            if saved_idx == 1 && options.saveBatch > 1 && Nf > 1
-                saved_idx = 0;
-            end
-            k0 = saved_idx + 1;
-            if k0 > Nf
-                fprintf('[acbeam.algorithms.cbf] All %d frequencies already computed. Nothing to do.\n', Nf);
-                return;
-            end
-        otherwise
-            error('acbeam:algorithms:cbf:unknownStartFrom', ...
-                'Unknown startFrom option: %s', options.startFrom);
-    end
-
-    % batch accumulator — flushed to disk every saveBatch frequencies
-    batchFreq = options.saveBatch;
-
-    % ------------------------------------------------------------------
-    % Beamforming loop — no if-statements inside
-    % ------------------------------------------------------------------
+    batch = options.saveBatch;
     if k0 > 1
-        fprintf('[acbeam.algorithms.cbf] Resuming CBF loop from frequency %d/%d (batch=%d)...\n', k0, Nf, batchFreq);
+        fprintf('[%s] Resuming CBF loop from frequency %d/%d (batch=%d)...\n', caller, k0, Nf, batch);
     else
-        fprintf('[acbeam.algorithms.cbf] Starting CBF loop (%d frequencies, batch=%d)...\n', Nf, batchFreq);
+        fprintf('[%s] Starting CBF loop (%d frequencies, batch=%d)...\n', caller, Nf, batch);
     end
     t0 = tic;
 
-    if ~use_gpu
-        % ------------------------------------------------------------------
-        % CPU loop - Process vectorized by each frequency batch
-        % ------------------------------------------------------------------
-        for kb = k0:batchFreq:Nf
-            k_end = min(kb + batchFreq - 1, Nf);
+    for kb = k0:batch:Nf
+        k_end = min(kb + batch - 1, Nf);
 
-            % load and optionally process CSM slice
-            CSM_k = CSM.CSM(:, :, kb:k_end);                               % [M x M x batchFreq]
+        CSM_k = acbeam.utils.to_device(CSM.CSM(:, :, kb:k_end), cfg);              % [M x M x nf]
+        H_k   = acbeam.steering.monopole(array, mesh, cfg, ...
+                    frequency=fvec(kb:k_end), normalized=true, verbose=false);      % [M x Ngrid x nf]
+        [CSM_k, H_k] = acbeam.csm.preprocess(CSM_k, H_k, cfg);
 
-            % steering vector for this frequency batch (evaluated before diagonal removal if CW enabled)
-            H_k = acbeam.steering.monopole(array, mesh, cfg, frequency=fvec(kb:k_end), normalized=true, verbose=false);
-            H_k = apply_cw(CSM_k, H_k);                                    % [M x Ngrid x batchFreq]
+        % Kernel: b(n,k) = h_k^H * CSM_k * h_k
+        CH  = pagemtimes(CSM_k, H_k);                                               % [M x Ngrid x nf]
+        b_k = sum(conj(H_k) .* CH, 1);                                              % [1 x Ngrid x nf]
 
-            % process CSM: diagonal removal and HardWall discount
-            CSM_k = apply_dr(CSM_k) .* DC;                                 % Apply Diag Remove and Discount
-
-            % CBF: b(n,k) = h_k^H * CSM_k * h_k
-            CH  = pagemtimes(CSM_k, H_k);                                  % [M x Ngrid x batchFreq]
-            b_k = sum(conj(H_k) .* CH, 1);                                 % [1 x Ngrid x batchFreq]
-
-            b_k = reshape(b_k, Ny, Nx, []);
-
-            % Flush batch to disk
-            if Nf == 1
-                mf.b(:, :) = b_k;
-            else
-                mf.b(:, :, kb:k_end) = b_k;
-            end
-            mf.latestFreqIdx = k_end;
-            fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', kb, k_end, Nf);
-        end
-    else
-        % ------------------------------------------------------------------
-        % GPU loop - Process vectorized by each frequency batch
-        % ------------------------------------------------------------------
-        for kb = k0:batchFreq:Nf
-            k_end = min(kb + batchFreq - 1, Nf);
-
-            % load and optionally process CSM slice
-            CSM_k = acbeam.utils.to_device(CSM.CSM(:, :, kb:k_end), cfg);  % [M x M x batchFreq]
-
-            % steering vector for this frequency batch (evaluated before diagonal removal if CW enabled)
-            H_k = acbeam.steering.monopole(array, mesh, cfg, frequency=fvec(kb:k_end), normalized=true, verbose=false);
-            H_k = apply_cw(CSM_k, H_k);                                    % [M x Ngrid x batchFreq]
-
-            % process CSM: diagonal removal and HardWall discount
-            CSM_k = apply_dr(CSM_k) .* DC;                                 % Apply Diag Remove and Discount
-
-            % CBF: b(n,k) = h_k^H * CSM_k * h_k
-            CH  = pagemtimes(CSM_k, H_k);                                  % [M x Ngrid x batchFreq]
-            b_k = sum(conj(H_k) .* CH, 1);                                 % [1 x Ngrid x batchFreq]
-
-            b_k = reshape(b_k, Ny, Nx, []);
-
-            % Flush batch to disk
-            if Nf == 1
-                mf.b(:, :) = gather(b_k);
-            else
-                mf.b(:, :, kb:k_end) = gather(b_k);
-            end
-            mf.latestFreqIdx = k_end;
-            fprintf('[acbeam.algorithms.cbf]  written freqs %d–%d / %d\n', kb, k_end, Nf);
-        end
+        ck.write(kb:k_end, b=reshape(b_k, Ny, Nx, []));
     end
 
-    elapsed = toc(t0);
-    fprintf('[acbeam.algorithms.cbf] Done in %.1f s. Saved to: %s\n', elapsed, save_path);
+    ck.finalize();
+    fprintf('[%s] Done in %.1f s. Saved to: %s\n', caller, toc(t0), save_path);
 end

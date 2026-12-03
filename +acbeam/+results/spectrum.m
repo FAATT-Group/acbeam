@@ -80,7 +80,7 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     arguments (Input)
         run_file (1,1) string
         cfg      (1,1) acbeam.config
-        options.method     (1,1) string {mustBeMember(options.method, "CBF")} = 'CBF'
+        options.method     (1,1) string {mustBeMember(options.method, ["CBF", "DBF"])} = 'CBF'
         options.todB       (1,1) logical = true
         options.load       (1,1) logical = false
         options.tag        (1,1) string = ""
