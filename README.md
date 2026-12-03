@@ -1,37 +1,54 @@
 # acbeam — Acoustic Beamforming Library for MATLAB
 
-A reusable MATLAB library for conventional frequency-domain acoustic beamforming with microphone arrays. Designed to be installed once and used across multiple projects without copying code.
+A reusable MATLAB library for frequency-domain acoustic beamforming with microphone arrays: conventional beamforming (CBF), dipole beamforming with prescribed orientation (DBF, experimental), and the building blocks to add new methods. Designed to be installed once and used across multiple projects without copying code.
 
 ---
 
 ## Table of Contents
 
 - [Overview](#overview)
+- [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Pipeline](#pipeline)
+- [Steering Vector Normalization](#steering-vector-normalization)
+- [Output Files and Resuming](#output-files-and-resuming)
 - [Library Structure](#library-structure)
 - [Configuration Reference](#configuration-reference)
 - [GPU Acceleration](#gpu-acceleration)
+- [Running the Tests](#running-the-tests)
+- [Contributing and Versioning](#contributing-and-versioning)
+- [Citing acbeam](#citing-acbeam)
+- [Authors](#authors)
+- [Acknowledgments](#acknowledgments)
 - [References](#references)
+- [License](#license)
 
 ---
 
 ## Overview
 
-`acbeam` computes acoustic source maps from microphone array measurements using the **Conventional Beamforming (CBF)** method in the frequency domain. The method estimates the acoustic power spectral density at each point of a scan plane by steering the array toward that point and filtering the measured Cross-Spectral Matrix (CSM).
+`acbeam` computes acoustic source maps from microphone array measurements in the frequency domain. The reference method is **Conventional Beamforming (CBF)**, which estimates the acoustic power spectral density at each point of a scan plane by steering the array toward that point and filtering the measured Cross-Spectral Matrix (CSM). **Dipole Beamforming (DBF)** with a prescribed dipole axis (Liu et al., 2008) is available as an experimental method.
 
-The library is organized as a MATLAB package (`+acbeam`) with sub-packages for each processing stage. It is designed to be a reusable dependency — installed once, used from any project folder without copying files.
+The library is organized as a MATLAB package (`+acbeam`) with sub-packages for each processing stage. It is designed to be a reusable dependency, installed once and used from any project folder without copying files.
 
 **Key features:**
-- Fast multidimensional CSM computation via cuFFT and batched tensor GEMM (`pagemtimes`) with strict upper-triangular Hermitian projection (>30x GPU speedup)
-- Generalized raw time-series input from any data acquisition system (NI, B&K, SCADAS, custom DAQ, synthetic) or direct memory matrix (`data=raw_data`)
-- Dedicated SCADAS/Siemens file reader utility (`acbeam.utils.read_scadas`)
-- Vectorized steering vector with convective correction (Mach number)
-- PSF normalization and coherence-based array shading
+- CSM estimation with Welch averaging, vectorized through multidimensional FFT and batched tensor products (`pagemtimes`) with strict Hermitian enforcement, on GPU or CPU
+- Raw time-series input from any data acquisition system (NI, B&K, SCADAS, custom DAQ, synthetic) or an in-memory matrix (`data=raw_data`), plus a SCADAS/Siemens reader (`acbeam.utils.read_scadas`)
+- Vectorized monopole and dipole steering vectors with convective (Mach number) correction
+- PSF normalization, diagonal removal, coherence-based array shading and hard-wall correction
 - GPU acceleration via `gpuArray` with automatic CPU fallback
-- Partial file I/O via `matfile` — processes large datasets without loading everything into RAM
-- Batch frequency writes for safe interruption/resumption
+- Out-of-core processing: the CSM is read and the maps are written in frequency slices via `matfile`
+- Resumable runs: interrupted runs restart from the last saved frequency, completed runs are skipped, and runs with changed parameters are recomputed
+- ROI-integrated spectra for several planes and regions, and synthetic distributed line sources for benchmarking
+
+---
+
+## Requirements
+
+- **MATLAB R2021a or newer** (name-value call syntax such as `data=raw_data`, `pagemtimes`)
+- **Signal Processing Toolbox** (spectral windows used in the CSM estimation)
+- **Parallel Computing Toolbox** and a CUDA-capable GPU, *optional*, only for GPU acceleration
 
 ---
 
@@ -47,7 +64,19 @@ git clone https://github.com/FATT-Group/acoustic-beamforming.git C:/libs/acbeam
 git clone https://github.com/FATT-Group/acoustic-beamforming.git ~/libs/acbeam
 ```
 
-Then run `install.m` **once** in MATLAB to register the library path:
+### Using a released version
+
+The `main` branch is the development line. Released versions are git tags (`v1.0.0`, `v1.1.0`, ...) following [Semantic Versioning](https://semver.org) and are listed under [Releases](https://github.com/FATT-Group/acoustic-beamforming/releases) and in [CHANGELOG.md](CHANGELOG.md). For reproducible results, use a release:
+
+```bash
+git clone https://github.com/FATT-Group/acoustic-beamforming.git ~/libs/acbeam
+cd ~/libs/acbeam
+git checkout v1.0.0   # replace by the desired release
+```
+
+### Registering the path
+
+Run `install.m` **once** in MATLAB to register the library path:
 
 ```matlab
 cd C:/libs/acbeam   % or cd ~/libs/acbeam on Linux/macOS
@@ -58,9 +87,7 @@ After that, MATLAB remembers the path across sessions. No need to run `install` 
 
 ### Linux and macOS Note (Persistent Path Permissions)
 
-On Linux and macOS, running `savepath` without root privileges may fail (`savepath returned 1`) because the default system `pathdef.m` inside `/usr/local/MATLAB/...` is read-only. Consequently, MATLAB may "forget" the library path between sessions.
-
-To persist the path across sessions for your user without needing administrator privileges:
+On Linux and macOS, the system `pathdef.m` inside `/usr/local/MATLAB/...` is usually read-only. `install.m` handles this automatically by saving the path to your user folder (`userpath` or `~/matlab/pathdef.m`). Only if `install` reports that the path could not be saved, persist it manually:
 
 1. Create a user-level MATLAB folder if it does not already exist:
    ```bash
@@ -77,7 +104,7 @@ To persist the path across sessions for your user without needing administrator 
    addpath('~/libs/acbeam');
    ```
 
-**To update the library:**
+**To update the library** (development line, or before checking out a newer release):
 
 ```bash
 # Windows
@@ -166,32 +193,28 @@ grid on;
 
 ```mermaid
 flowchart TD
-    A([fa:fa-file run_file.mat\nRaw microphone data]) --> B
-    C([fa:fa-sliders cfg\nacbeam.config]) --> B
-    D([fa:fa-microphone array\nMic positions M×3]) --> B
+    A([Raw microphone data<br/>run_file or data matrix]) --> B
+    C([cfg<br/>acbeam.config]) --> B
+    D([Microphone positions<br/>array M×3]) --> G
 
-    subgraph PRE [Pre-computation — once per measurement campaign]
-        B[acbeam.csm.build\nCSM M×M×Nf]
-        E[acbeam.mesh.build\nScan plane grid] --> F
-        F[acbeam.steering.monopole\nSteering vectors M×Ngrid×Nf] --> G
-        G[acbeam.array.psf\nPSF Ny×Nx×Nf] --> H
-        H[acbeam.array.beamwidth\nBW per frequency]
+    subgraph PRE [Once per run]
+        B[acbeam.csm.build<br/>CSM M×M×Nf, saved v7.3]
+        E[acbeam.mesh.build<br/>scan plane grid] --> G
+        G[acbeam.array.psf<br/>PSF Ny×Nx×Nf]
+        H[acbeam.io.Checkpoint<br/>resume, skip or recompute]
     end
 
-    subgraph LOOP [Frequency loop k = 1…Nf]
-        I[acbeam.csm.load\nCSM_k M×M] --> J
-        J{DiagonalRemove?} -->|yes| K[acbeam.csm.diagRemove]
-        J -->|no| L
-        K --> L{CW?}
-        L -->|yes| M[acbeam.csm.coherenceWeighting\nweight M×1]
-        L -->|no| N
-        M --> N[acbeam.algorithms.cbf\nb_k = h† CSM_k h]
-        N --> P[Write to matfile\nbatch every N freqs]
+    subgraph LOOP [Loop over frequency batches]
+        I[acbeam.csm.load<br/>CSM slice M×M×nf] --> J
+        S[acbeam.steering.monopole / dipole<br/>h for the batch, M×Ngrid×nf] --> J
+        J[acbeam.csm.preprocess<br/>coherence weighting →<br/>diagonal removal →<br/>hard-wall correction] --> K
+        K[Kernel<br/>b = hᴴ · CSM · h] --> L
+        L[Checkpoint.write<br/>partial write, latestFreqIdx]
     end
 
     subgraph POST [Post-processing]
-        Q[acbeam.results.map\nLoad map, convert to dB, plot]
-        R[acbeam.results.spectrum\nIntegrate over ROI, apply PSF normalization → S f]
+        Q[acbeam.results.map<br/>map in dB, plot]
+        R[acbeam.results.spectrum<br/>ROI integration with PSF normalization]
     end
 
     PRE --> LOOP
@@ -243,6 +266,31 @@ norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
 This normalization is applied natively to the steering vector when generating it. This simplifies the conventional beamforming calculation inside the loop of `+acbeam/+algorithms/cbf.m` to the standard formulation:
 
 $$ b_n(f) = \mathbf{h}_n(f)^H \mathbf{CSM}(f) \mathbf{h}_n(f) $$
+
+---
+
+## Output Files and Resuming
+
+Each method writes one v7.3 MAT-file per run, by default in `<run_dir>/<run_name>/<METHOD>/` (e.g. `.../run01/CBF/CBF_51k_ov75_L1.000_1.000_d0.040_0.040_C0.00_0.00_z1.220.mat`). The file contains:
+
+| Variable | Content |
+|---|---|
+| `b` | source map `[Ny × Nx × Nf]`, complex single |
+| `fvec` | frequency vector `[1 × Nf]` [Hz] |
+| `mesh`, `z` | scan grid and array-to-plane distance [m] |
+| `PSF` | point spread function `[Ny × Nx × Nf]` |
+| `latestFreqIdx` | number of frequencies already written |
+| `meta` | method name and the parameters that define the result |
+| `dipole_axis` | DBF only: prescribed dipole orientation |
+
+The maps are written in batches of `saveBatch` frequencies (default 64). Calling a method again with `startFrom="latestFreq"`:
+
+- resumes an interrupted run from `latestFreqIdx + 1`;
+- skips a completed run without loading the CSM;
+- recomputes from scratch, with a warning, if the stored parameters (`meta`) differ from the current ones;
+- removes and recomputes empty or corrupt files.
+
+Files written by versions without `meta` are still read and resumed. The file name does not encode every parameter: for instance, DBF runs with different `dipole_axis` in the same folder overwrite each other.
 
 ---
 
@@ -372,7 +420,7 @@ cfg.compute.fallback_cpu = true;   % warn and fall back if GPU fails
 
 % Plot
 cfg.plot.DR            = 6;        % dynamic range [dB]
-cfg.plot.MapColor      = 1;        % 0=gray, 1=hot
+cfg.plot.MapColor      = 1;        % 0=gray, 1=autumn
 cfg.plot.SaveMaps      = 2;        % 0=no, 1=pdf, 2=png, 3=eps, 4=fig, 5=svg, 6=all
 cfg.plot.PlotMaps      = 0;        % display maps: 0=no, 1=yes
 cfg.plot.PlotSpectrum  = 1;        % display spectrum: 0=no, 1=yes
@@ -406,9 +454,38 @@ cfg.compute.gpu_device = 1;      % index from gpuDeviceCount
 
 Requires the MATLAB **Parallel Computing Toolbox** and a CUDA-capable GPU.
 
-The heaviest operations (multidimensional FFT and batched tensor outer products in CSM build, steering vector computation, PSF, CBF inner loop) all transfer data to GPU before computation and gather results back to CPU before saving. If the GPU is unavailable at runtime, a warning is issued and execution continues on CPU (`fallback_cpu = true`).
+The heaviest operations (multidimensional FFT and batched tensor products in the CSM estimation, steering vectors, PSF, beamforming loop) run on the GPU and results are gathered back to the CPU before saving. If the GPU is unavailable at runtime, a warning is issued and execution continues on CPU (`fallback_cpu = true`).
 
-**Memory note:** the steering vector `H [M × Ngrid × Nf]` is kept on CPU and loaded slice-by-slice inside the beamforming loop to avoid saturating GPU VRAM. The GPU loop in `cbf.m` processes frequencies in batches via `pagemtimes` for maximum throughput.
+**Memory note:** the full steering vector `[M × Ngrid × Nf]` is never stored. Inside the beamforming loop, the steering vectors and the CSM slice are built for one batch of `saveBatch` frequencies at a time, and the PSF is released from memory right after being saved. GPU memory therefore scales with the batch size, not with the number of frequencies; reduce `saveBatch` if the GPU runs out of memory.
+
+---
+
+## Running the Tests
+
+```matlab
+addpath(fullfile(pwd, 'tests'));
+test_checkpoint                       % file handling, resume, CBF and DBF
+runtests('test_smart_naming')         % output file naming
+test_steering_and_cbf_verification    % steering vectors and CBF
+test_synthetic_and_custom_freq        % synthetic sources, custom frequencies
+test_csm_build_e2e                    % CSM estimation, GPU and CPU
+```
+
+GPU comparisons are skipped automatically when no GPU is available.
+
+---
+
+## Contributing and Versioning
+
+New methods are added as functions in `+acbeam/+algorithms/` that reuse the shared building blocks (`acbeam.io.Checkpoint`, `acbeam.csm.preprocess`, steering vectors). `acbeam.algorithms.cbf` is the reference implementation. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Development happens on short-lived branches merged into `main` through pull requests. Versions follow [Semantic Versioning](https://semver.org): PATCH for fixes, MINOR for new methods or features, MAJOR for incompatible changes to the API or to the output file format. Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Citing acbeam
+
+If you use `acbeam` in your research, please cite it. Citation metadata is provided in [CITATION.cff](CITATION.cff) (GitHub shows it under *Cite this repository*). A DOI for each release and the reference of the accompanying article will be added here once available.
 
 ---
 
@@ -423,13 +500,9 @@ The heaviest operations (multidimensional FFT and batched tensor outer products 
 
 ## Acknowledgments
 
-> *"If I have seen further, it is by standing on the shoulders of giants."* — Sir Isaac Newton
+We thank **C. C. Pagani Jr.** and **M. A. F. Medeiros** (University of São Paulo, USP São Carlos, Silent Aircraft Project), who first implemented this beamforming methodology.
 
-This library builds upon, adapts, and modernizes the acoustic beamforming codebase originally developed at the **University of São Paulo (USP São Carlos) — Silent Aircraft Project**. 
-
-The foundational implementation by **C. C. Pagani Jr.** and **M. A. F. Medeiros** (`MainCode_r2021`, `CSMFast_r2021`, `BeamwidthCalculus_r2021`, etc.) served as the cornerstone and inspiration for the modular architecture, convective flow corrections, and signal processing pipeline implemented in this package.
-
-We also acknowledge the support and funding provided by the **São Paulo Research Foundation (FAPESP)**.
+The authors acknowledge the financial support provided by the São Paulo Research Foundation (FAPESP) under grant 2025/04580-9 (Engineering Research Center for Aerial Mobility of the Future, FLYMOV).
 
 ---
 
@@ -437,9 +510,7 @@ We also acknowledge the support and funding provided by the **São Paulo Researc
 
 - Amaral, F.R., Pagani Jr., C.C., Medeiros, M.A.F. (2019). Improvements in closed-section wind-tunnel beamforming experiments of acoustic sources distributed along a line. *Applied Acoustics*, 156, 336–350.
 
-- Amaral, F.R., et al. (2018). Slat noise from an MD30P30N airfoil at extreme angles of attack. *AIAA Journal*, 56(3), 964–978.
-
-- Brooks, T.F. and Humphreys, W.M. (2006). A Deconvolution Approach for the Mapping of Acoustic Sources (DAMAS) determined from phased microphone arrays. *Journal of Sound and Vibration*, 294, 856–879.
+- Liu, Y., Quayle, A.R., Dowling, A.P. and Sijtsma, P. (2008). Beamforming correction for dipole measurement using two-dimensional microphone arrays. *The Journal of the Acoustical Society of America*, 124(1), 182–191.
 
 - Sijtsma, P. (2010). Experimental techniques for identification and characterisation of noise sources. *NLR Technical Report* NLR-TP-2010-549.
 
