@@ -51,16 +51,37 @@ classdef CheckpointManager < handle
                 if ~isempty(fileInfo) && fileInfo.bytes == 0
                     warning('[%s] Found empty (0-byte) file at: %s. Removing corrupt file.', ...
                         obj.callerName, obj.savePath);
-                    delete(obj.savePath);
+                    obj.safeDelete();
                     obj.startFrom = "firstFreq";
+                elseif isequal(obj.startFrom, "firstFreq")
+                    % Starting fresh: remove any previous file to guarantee clean HDF5 allocation
+                    obj.safeDelete();
                 elseif isequal(obj.startFrom, "latestFreq")
                     try
-                        test_mf = matfile(obj.savePath);
-                        idx_check = test_mf.latestFreqIdx; %#ok<NASGU>
-                    catch
-                        warning('[%s] Incomplete or corrupt file detected without latestFreqIdx: %s. Removing and recomputing.', ...
-                            obj.callerName, obj.savePath);
-                        delete(obj.savePath);
+                        test_mf = matfile(obj.savePath, 'Writable', true);
+                        idx_check = test_mf.latestFreqIdx;
+                        if idx_check <= 0
+                            clear test_mf;
+                            warning('[%s] Incomplete file with latestFreqIdx <= 0: %s. Removing and recomputing.', ...
+                                obj.callerName, obj.savePath);
+                            obj.safeDelete();
+                            obj.startFrom = "firstFreq";
+                        elseif idx_check >= totalFreqs
+                            % All frequencies already computed: signal early exit (k0 > totalFreqs)
+                            clear test_mf;
+                            startFrom = obj.startFrom;
+                            k0 = totalFreqs + 1;
+                            return;
+                        else
+                            % Verify the dataset chunk up to latestFreqIdx is readable and intact
+                            test_b = test_mf.b(1, 1, idx_check); %#ok<NASGU>
+                            clear test_mf test_b;
+                        end
+                    catch ME
+                        clear test_mf;
+                        warning('[%s] Incomplete or corrupt file detected (%s): %s. Removing and recomputing.', ...
+                            obj.callerName, ME.message, obj.savePath);
+                        obj.safeDelete();
                         obj.startFrom = "firstFreq";
                     end
                 end
@@ -129,6 +150,15 @@ classdef CheckpointManager < handle
             end
             obj.matfileObj.latestFreqIdx = k_end;
             fprintf('[%s]   written freqs %d–%d / %d\n', obj.callerName, kb, k_end, totalFreqs);
+        end
+
+        function safeDelete(obj)
+            % SAFEDELETE Removes the checkpoint file, ignoring locked/missing-file errors.
+            obj.matfileObj = [];
+            try
+                delete(obj.savePath);
+            catch
+            end
         end
 
         function idx = getLatestFreqIdx(obj)

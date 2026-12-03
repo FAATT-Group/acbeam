@@ -57,9 +57,10 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %                             "firstFreq"  = starts from the first frequency (default)
 %                             "latestFreq" = resumes from the latest saved frequency
 % OUTPUT
-%   No direct return value. Saves:
-%     <run_dir>/<run_name>/CBF/CBF_<fs>Hz_Overlap_<ov>_<name>.mat
+%   No direct return value. Saves to matfile (default 'compact' naming style):
+%     <run_dir>/<run_name>/CBF/CBF_<fs>k_ov<ov>_L<Lx>_<Ly>_d<dx>_<dy>_C<Cx>_<Cy>_z<z>.mat
 %     Variables: b [Ny x Nx x Nf], fvec [1 x Nf], mesh, z, PSF, latestFreqIdx
+%     (latestFreqIdx records checkpoint index for resumption via startFrom="latestFreq")
 %
 % EXAMPLE
 %   cfg = acbeam.config();

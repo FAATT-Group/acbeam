@@ -14,7 +14,7 @@ if isempty(this_dir), this_dir = pwd; end
 array_file = fullfile(this_dir, 'array_circular_0p71m_0p00m_35mics_6rings.txt');
 opt = detectImportOptions(array_file);
 arrayData = readmatrix(array_file, opt);
-%% Compute PSF
+%% Compute steering vector
 tic
 h = acbeam.steering.monopole(arrayData, mesh, cfg);
 toc
@@ -55,6 +55,6 @@ for i=1:length(mic)
     end
 end
 legend()
-title(sprintf('mic %d', mic(i)))
+title(sprintf('Steering vector magnitude along y = 0 (f = %.0f Hz)', f))
 xlabel('X-axis','FontSize',14)
 ylabel('h_{y=0}','FontSize',14)

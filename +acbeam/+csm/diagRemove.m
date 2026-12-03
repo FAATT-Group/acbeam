@@ -30,11 +30,11 @@ function CSM_k = diagRemove(CSM_k)
 %   - Compatible with gpuArray inputs — no gather required before calling.
 %
 % EXAMPLE
-%   CSM_k  = acbeam.csm.load('data/run01.mat', cfg, k);
+%   CSM_k = acbeam.csm.load('data/run01.mat', cfg, k=k);
 %   CSM_k = acbeam.csm.diagRemove(CSM_k);
 %
 % SEE ALSO
-%   acbeam.csm.build, acbeam.csm.load, acbeam.csm.coherenceWeight
+%   acbeam.csm.build, acbeam.csm.load, acbeam.csm.coherenceWeighting
 
     arguments (Input)
         CSM_k (:,:,:) {mustBeNumeric}   % [M x M] cross-spectral matrix (complex)

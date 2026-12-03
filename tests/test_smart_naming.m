@@ -1,5 +1,8 @@
-%% Test Smart Filename Manager and Backward Compatibility in acbeam
-function test_smart_naming()
+function tests = test_smart_naming
+    tests = functiontests(localfunctions);
+end
+
+function test_naming_and_backward_compatibility(testCase)
     fprintf('=== RUNNING test_smart_naming ===\n');
 
     % 1. Config tests
@@ -359,6 +362,49 @@ function test_smart_naming()
     [spec_recovered, ~] = acbeam.results.spectrum(csm_file, cfg_offset);
     assert(~isempty(spec_recovered), 'Recomputation must succeed after corrupt file removal');
     fprintf('[PASS] Corrupt non-zero-byte spectrum file recovery verified successfully.\n');
+
+    % 13. Test Incomplete CBF Safeguard in spectrum.m
+    fprintf('Testing incomplete CBF safeguard in spectrum.m...\n');
+    cbf_path_mod = fullfile(cbf_dir, acbeam.utils.filename(cfg, 'synthetic_run', 'CBF'));
+    mf_inc = matfile(cbf_path_mod, 'Writable', true);
+    original_latest = mf_inc.latestFreqIdx;
+    mf_inc.latestFreqIdx = 0; % Mark as incomplete
+    clear mf_inc;
+
+    incomplete_caught = false;
+    try
+        acbeam.results.spectrum(csm_file, cfg);
+    catch ME
+        if contains(ME.identifier, 'incompleteCBF')
+            incomplete_caught = true;
+        end
+    end
+    assert(incomplete_caught, 'spectrum.m must reject extracting spectrum from incomplete CBF file');
+    fprintf('[PASS] Incomplete CBF safeguard in spectrum.m verified.\n');
+
+    % Restore latestFreqIdx
+    mf_inc = matfile(cbf_path_mod, 'Writable', true);
+    mf_inc.latestFreqIdx = original_latest;
+    clear mf_inc;
+
+    % 14. Test All -Inf Corrupt Spectrum File Purge on load=true
+    fprintf('Testing -Inf corrupt spectrum file purge on load=true...\n');
+    spec_path_bad = fullfile(cbf_dir, acbeam.utils.filename(cfg, 'synthetic_run', 'CBF', prefix='Spec_'));
+    bad_struct = load(spec_path_bad);
+    bad_struct.spectrum(:) = -Inf;
+    save(spec_path_bad, '-struct', 'bad_struct', '-v7');
+
+    neginf_caught = false;
+    try
+        acbeam.results.spectrum(csm_file, cfg, load=true);
+    catch ME
+        if contains(ME.identifier, 'zeroSpectrum')
+            neginf_caught = true;
+        end
+    end
+    assert(neginf_caught, 'load=true must reject and delete all -Inf corrupt spectrum files');
+    assert(~isfile(spec_path_bad), 'load=true must delete all -Inf corrupt spectrum file');
+    fprintf('[PASS] -Inf corrupt spectrum file purge on load=true verified.\n');
 
     fprintf('\n=== ALL TESTS PASSED SUCCESSFULLY! ===\n');
 end

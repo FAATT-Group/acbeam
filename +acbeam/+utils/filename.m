@@ -39,6 +39,8 @@ function [nameFile, fullPath] = filename(cfg, name, method, options)
 %   style       (1,1) string   naming style override ("compact", "clean", or "legacy", default: "")
 %   prefix      (1,1) string   prefix string prepended to filename (default: "")
 %   checkExist  (1,1) logical  check disk and fallback to alternative style if found (default: true)
+%   includeROI  logical        include ROI tokens in filename (default: auto, true for spectrum)
+%   tag         (1,1) string   custom identifier tag appended to filename (default: "")
 %
 % OUTPUT
 %   nameFile  (1,1) string   filename with .mat extension

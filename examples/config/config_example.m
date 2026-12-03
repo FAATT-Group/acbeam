@@ -42,8 +42,8 @@ cfg.mesh.type          = 'rectangular';
 
 
 % ROI
-cfg.roi.x              = 0.300;
-cfg.roi.y              = 0.800;
+cfg.roi.Rx             = 0.300;
+cfg.roi.Ry             = 0.800;
 cfg.roi.DeltaX         = 0.025;
 cfg.roi.DeltaY         = 0.000;
 
@@ -66,13 +66,17 @@ acbeam.config.validate(cfg);
 %% 4. Exibir resumo (opcional)
 acbeam.config.print(cfg);
 
-%% 5. Chamar o pipeline (descomentar conforme os módulos forem implementados)
+%% 5. Chamar o pipeline
 % arrayFile = 'array24mics.txt';
-% dataFiles = uigetfile('*.mat', 'Selecionar arquivos de dados', 'MultiSelect', 'on');
+% arrayData = readmatrix(arrayFile);
+% mesh = acbeam.mesh.build(cfg);
 %
-% [freq, fParams, blockSz] = acbeam.frequency_definition(cfg.freq);
-% MicPos = acbeam.io.load_array(arrayFile, cfg.physics.ArrayUnit);
-% CSM    = acbeam.csm.build(dataFiles, fParams, cfg);
-% mesh   = acbeam.mesh.build(freq, cfg);
-% map    = acbeam.das(CSM, mesh, MicPos, freq, cfg);
-% acbeam.plot.map(map, mesh, freq, cfg.plot);
+% % Calcular ou carregar CSM
+% acbeam.csm.build('data/run01.mat', cfg);
+%
+% % Executar Conventional Beamforming (CBF)
+% acbeam.algorithms.cbf('data/run01.mat', arrayData, mesh, cfg);
+%
+% % Visualizar mapa acústico e espectro integrado
+% [b_k, mesh] = acbeam.results.map('data/run01.mat', cfg, k=50, plot=true);
+% [spec, freq] = acbeam.results.spectrum('data/run01.mat', cfg);

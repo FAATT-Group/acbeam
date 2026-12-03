@@ -220,7 +220,7 @@ function h = monopole(array, mesh, cfg, options)
         if isfield(cfg.proc, 'DiagonalRemove') && cfg.proc.DiagonalRemove
             norm = sqrt(sum(A, 1).^2 - sum(A.^2, 1));
         else
-            norm = sqrt(sum(A.^2, 1));
+            norm = sum(A, 1);
         end
     end
     % ------------------------------------------------------------------

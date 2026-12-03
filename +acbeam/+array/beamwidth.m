@@ -49,7 +49,7 @@ function BW = beamwidth(psf, mesh, cfg, options)
 %   - BW is averaged between x and y directions. For symmetric arrays
 %     these are equal; for asymmetric arrays they may differ.
 %   - The mesh must have an odd number of points in both directions
-%     (use forceIncludeCenter=true in acbeam.mesh.build) to guarantee
+%     (set cfg.mesh.forceIncludeCenter = true;) to guarantee
 %     that the centre line passes exactly through the peak. With an odd
 %     number of points N, ceil(N/2) gives the correct centre index in
 %     MATLAB's 1-based indexing (equivalent to N//2 in Python's 0-based).

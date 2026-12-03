@@ -9,10 +9,10 @@ cfg.mesh.Cx = 0.2;
 cfg.mesh.Cy = 0.1;
 acbeam.config.print(cfg)
 %% Create mesh
-includeCenter = true;
-mesh = acbeam.mesh.build(cfg,forceIncludeCenter=includeCenter);
+cfg.mesh.forceIncludeCenter = true;
+mesh = acbeam.mesh.build(cfg);
 
-if includeCenter
+if cfg.mesh.forceIncludeCenter
     fprintf(['When IncludeCenter Flag is used the discretization may\n' ...
         'change to include the center positions\n'])
     fprintf('Gridx x Gridy = %.3f x %.3f\n', mesh.gridSpacing(1), mesh.gridSpacing(2));

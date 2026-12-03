@@ -48,16 +48,32 @@ classdef AlgorithmRunner < handle
             end
             [~, ~, ~] = mkdir(dirpathMethod);
 
-            [~, save_path] = acbeam.utils.filename(cfg, name, char(methodName), dirpath=dirpathMethod);
+            [nameMethod, save_path] = acbeam.utils.filename(cfg, name, char(methodName), dirpath=dirpathMethod);
 
             % ------------------------------------------------------------------
-            % Parameters & CSM setup
+            % Parameters
             % ------------------------------------------------------------------
             fvec = cfg.freqVector;
             Nf   = numel(fvec);
             Ny   = mesh.gridSize(1);
             Nx   = mesh.gridSize(2);
 
+            % ------------------------------------------------------------------
+            % Checkpoint Manager & Resumption (before any CSM work, so that
+            % completed runs exit without recomputing or reloading the CSM)
+            % ------------------------------------------------------------------
+            cpm = acbeam.internal.CheckpointManager(save_path, options.startFrom, callerTag);
+            [startFrom, k0] = cpm.prepare(Nf, options.saveBatch);
+
+            if k0 > Nf
+                fprintf('[%s] All %d frequencies already computed. Skipping %s.\n', ...
+                    callerTag, Nf, nameMethod);
+                return;
+            end
+
+            % ------------------------------------------------------------------
+            % CSM: compute if requested, then load matfile object for partial reading
+            % ------------------------------------------------------------------
             if cfg.proc.CSMCalculus
                 if isempty(options.data)
                     acbeam.csm.build(run_file, cfg);
@@ -67,21 +83,13 @@ classdef AlgorithmRunner < handle
             end
             CSM = acbeam.csm.load(run_file, cfg, 'k', -1);
 
-            % ------------------------------------------------------------------
-            % Checkpoint Manager & Resumption
-            % ------------------------------------------------------------------
-            cpm = acbeam.internal.CheckpointManager(save_path, options.startFrom, callerTag);
-            [startFrom, k0] = cpm.prepare(Nf, options.saveBatch);
-
-            if k0 > Nf
-                fprintf('[%s] All %d frequencies already computed. Nothing to do.\n', callerTag, Nf);
-                return;
-            end
-
-            % Compute PSF on fresh runs
+            % Compute PSF on fresh runs and release it from GPU/RAM right after
+            % saving, so the full [Ny x Nx x Nf] array does not stay resident
+            % during the beamforming loop
             if isequal(startFrom, "firstFreq")
                 PSF = acbeam.array.psf(array, mesh, cfg);
                 cpm.initStorage(Ny, Nx, Nf, fvec, mesh, cfg.mesh.z, PSF);
+                clear PSF;
             end
 
             % ------------------------------------------------------------------

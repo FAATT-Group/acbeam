@@ -26,18 +26,21 @@ function [b_k, mesh, matFileObj] = map(run_file, cfg, options)
 %   cfg       (1,1) acbeam.config configuration object
 %
 % OPTIONS (name-value)
-%   method   string    beamforming method to load (default: 'CBF')
-%   k        int16     frequency index to load
-%                        k > 0 → load single slice [Ny x Nx]
-%                        k = 0 → load full map     [Ny x Nx x Nf] (default)
-%   todB     logical   convert to dB re 20 µPa/√Hz (default: true)
-%   plot     logical   plot the acoustic map (default: false)
-%                      requires k > 0 for a meaningful single-frequency plot
-%   plotROI  logical   overlay ROI boundary on plot (default: true)
-%   save     logical   save plot to file using cfg.plot.SaveMaps format
-%                      (default: false)
-%   freq_Hz  double    frequency label for plot title [Hz]
-%                      used only when plot=true and k > 0
+%   method       string    beamforming method to load (default: 'CBF')
+%   k            int16     frequency index to load
+%                            k > 0 → load single slice [Ny x Nx]
+%                            k = 0 → load full map     [Ny x Nx x Nf] (default)
+%   todB         logical   convert to dB re 20 µPa/√Hz (default: true)
+%   plot         logical   plot the acoustic map (default: false)
+%                          requires k > 0 for a meaningful single-frequency plot
+%   plotROI      logical   overlay ROI boundary on plot (default: true)
+%   plotROIOnly  logical   crop map display to ROI bounding box (default: false)
+%   flipX        logical   flip X-axis (-x) to match wind-tunnel streamwise convention (default: true)
+%   plotPaper    logical   publication-style formatting without ticks/labels (default: false)
+%   save         logical   save plot to file using cfg.plot.SaveMaps format
+%                          (default: false)
+%   freq_Hz      double    frequency label for plot title [Hz]
+%                          used only when plot=true and k > 0
 %
 % OUTPUT
 %   b_k          (:,:) or (:,:,:) double   acoustic map

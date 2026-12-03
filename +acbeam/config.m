@@ -64,15 +64,16 @@ classdef config
         % Frequency definition
         % ------------------------------------------------------------------
         freq = struct(...
-            'SampleRate',   51200,   ... % acquisition sample rate              [Hz]
-            'nfft',         16384,   ... % FFT block size
-            ...                          % fResolution = SampleRate/nfft        [Hz]
-            ...                          % use powers of 2: 4096,8192,16384,32768
-            'BlockOverlap', 0.75,    ... % block overlap fraction               [0–1]
-            'DataFraction', 1.0,     ... % fraction of total acquisition time   [0–1]
-            'fRange',       [0 Inf], ... % frequency range to retain            [Hz]
-            ...                          % Inf = Nyquist — applied BEFORE CSM
-            'window',       'hanning'   ... % spectral window function
+            'SampleRate',       51200,   ... % acquisition sample rate              [Hz]
+            'nfft',             16384,   ... % FFT block size
+            ...                              % fResolution = SampleRate/nfft        [Hz]
+            ...                              % use powers of 2: 4096,8192,16384,32768
+            'BlockOverlap',     0.75,    ... % block overlap fraction               [0–1]
+            'DataFraction',     1.0,     ... % fraction of total acquisition time   [0–1]
+            'fRange',           [0 Inf], ... % frequency range to retain            [Hz]
+            ...                              % Inf = Nyquist — applied BEFORE CSM
+            'window',           'hanning', ... % spectral window function
+            'customFreqVector', []       ... % custom arbitrary frequency vector    [Hz]
             )                            % options: 'hann','hamming','rectwin'
 
         % ------------------------------------------------------------------
@@ -211,20 +212,33 @@ classdef config
 
         function fres = get.freqResolution(obj)
         % FREQRESOLUTION  Frequency bin width [Hz].
-        %   Computed as SampleRate / nfft.
+        %   Computed as SampleRate / nfft (or mean spacing if customFreqVector is provided).
         %   Example: SampleRate=51200, nfft=16384 → fres = 3.125 Hz
+            if isfield(obj.freq, 'customFreqVector') && ~isempty(obj.freq.customFreqVector)
+                if numel(obj.freq.customFreqVector) > 1
+                    fres = mean(diff(obj.freq.customFreqVector));
+                else
+                    fres = NaN;
+                end
+                return;
+            end
             fres = obj.freq.SampleRate / obj.freq.nfft;
         end
 
 
         function fvec = get.freqVector(obj)
         % FREQVECTOR  One-sided frequency vector filtered by fRange [Hz].
-        %   Builds the full vector from DC to Nyquist, then retains only
-        %   bins within [fRange(1), fRange(2)]. Ready for CSM computation.
+        %   If customFreqVector is specified, returns it directly as a row vector.
+        %   Otherwise, builds the full vector from DC to Nyquist filtered by fRange.
         %
         %   Example:
         %     cfg.freq.fRange = [500 8000];
         %     cfg.freqVector  % → [500, 503.125, ..., 8000] Hz
+
+            if isfield(obj.freq, 'customFreqVector') && ~isempty(obj.freq.customFreqVector)
+                fvec = obj.freq.customFreqVector(:).';
+                return;
+            end
 
             fs   = obj.freq.SampleRate;
             nfft = obj.freq.nfft;
@@ -318,12 +332,19 @@ classdef config
             fprintf('    Mach           = %.4f\n',             cfg.physics.Mach);
             fprintf('    U              = %.2f m/s\n',         cfg.physics.U);
             fprintf('  Frequency\n');
-            fprintf('    SampleRate     = %d Hz\n',            fs);
-            fprintf('    nfft           = %d\n',               cfg.freq.nfft);
-            fprintf('    fResolution    = %.4f Hz\n',          cfg.freqResolution);
-            fprintf('    fRange         = [%.1f  %.1f] Hz\n',  cfg.freq.fRange(1), fmax);
-            fprintf('    BlockOverlap   = %.2f\n',              cfg.freq.BlockOverlap);
-            fprintf('    window         = %s\n',               cfg.freq.window);
+            if isfield(cfg.freq, 'customFreqVector') && ~isempty(cfg.freq.customFreqVector)
+                fprintf('    Type           = Custom (%d bins: %.1f to %.1f Hz)\n', ...
+                    numel(cfg.freq.customFreqVector), min(cfg.freq.customFreqVector), max(cfg.freq.customFreqVector));
+                fprintf('    SampleRate     = %d Hz\n',            fs);
+                fprintf('    BlockOverlap   = %.2f\n',             cfg.freq.BlockOverlap);
+            else
+                fprintf('    SampleRate     = %d Hz\n',            fs);
+                fprintf('    nfft           = %d\n',               cfg.freq.nfft);
+                fprintf('    fResolution    = %.4f Hz\n',          cfg.freqResolution);
+                fprintf('    fRange         = [%.1f  %.1f] Hz\n',  cfg.freq.fRange(1), fmax);
+                fprintf('    BlockOverlap   = %.2f\n',             cfg.freq.BlockOverlap);
+            end
+            fprintf('    window         = %s\n',                   cfg.freq.window);
             fprintf('  Mesh\n');
             fprintf('    Lx x Ly        = %.3f x %.3f m\n',   cfg.mesh.Lx, cfg.mesh.Ly);
             fprintf('    Cx x Cy        = %.3f x %.3f m\n',   cfg.mesh.Cx, cfg.mesh.Cy);
@@ -363,27 +384,44 @@ classdef config
         end
 
         function check_freq_(f)
+            has_custom = isfield(f, 'customFreqVector') && ~isempty(f.customFreqVector);
+            if has_custom
+                assert(isnumeric(f.customFreqVector) && isvector(f.customFreqVector) && ...
+                       all(f.customFreqVector >= 0) && all(isfinite(f.customFreqVector)), ...
+                    '[acbeam.config] freq.customFreqVector must be a non-negative finite numeric vector.');
+                if numel(f.customFreqVector) > 1
+                    assert(all(diff(f.customFreqVector) > 0), ...
+                        '[acbeam.config] freq.customFreqVector must be strictly monotonically increasing (no duplicate or unordered frequencies).');
+                end
+            end
             assert(isnumeric(f.SampleRate) && isscalar(f.SampleRate) && f.SampleRate > 0, ...
                 '[acbeam.config] freq.SampleRate must be a positive scalar. Got: %g', f.SampleRate);
-            assert(isnumeric(f.nfft) && isscalar(f.nfft) && f.nfft > 0 && mod(f.nfft,1) == 0, ...
-                '[acbeam.config] freq.nfft must be a positive integer. Got: %g', f.nfft);
-            if bitand(f.nfft, f.nfft - 1) ~= 0
-                warning('[acbeam.config] freq.nfft = %d is not a power of 2. FFT efficiency is reduced. Consider: 4096, 8192, 16384, 32768.', f.nfft);
-            end
             assert(f.BlockOverlap >= 0 && f.BlockOverlap < 1, ...
                 '[acbeam.config] freq.BlockOverlap must be in [0, 1). Got: %g', f.BlockOverlap);
             assert(f.DataFraction > 0 && f.DataFraction <= 1, ...
                 '[acbeam.config] freq.DataFraction must be in (0, 1]. Got: %g', f.DataFraction);
-            assert(numel(f.fRange) == 2, ...
-                '[acbeam.config] freq.fRange must have exactly 2 elements [fmin fmax].');
-            assert(f.fRange(1) >= 0, ...
-                '[acbeam.config] freq.fRange(1) must be >= 0. Got: %g', f.fRange(1));
-            assert(f.fRange(2) > f.fRange(1), ...
-                '[acbeam.config] freq.fRange(2) must be greater than fRange(1).');
-            if ~isinf(f.fRange(2))
-                assert(f.fRange(2) <= f.SampleRate/2, ...
-                    '[acbeam.config] freq.fRange(2) = %.1f Hz exceeds Nyquist (%.1f Hz).', ...
-                    f.fRange(2), f.SampleRate/2);
+            if isfield(f, 'window') && ~isempty(f.window)
+                assert(ismember(string(f.window), ["hann","hanning","hamming","rectwin"]), ...
+                    '[acbeam.config] freq.window must be ''hann'', ''hanning'', ''hamming'', or ''rectwin''. Got: %s', string(f.window));
+            end
+
+            if ~has_custom
+                assert(isnumeric(f.nfft) && isscalar(f.nfft) && f.nfft > 0 && mod(f.nfft,1) == 0, ...
+                    '[acbeam.config] freq.nfft must be a positive integer. Got: %g', f.nfft);
+                if bitand(f.nfft, f.nfft - 1) ~= 0
+                    warning('[acbeam.config] freq.nfft = %d is not a power of 2. FFT efficiency is reduced. Consider: 4096, 8192, 16384, 32768.', f.nfft);
+                end
+                assert(numel(f.fRange) == 2, ...
+                    '[acbeam.config] freq.fRange must have exactly 2 elements [fmin fmax].');
+                assert(f.fRange(1) >= 0, ...
+                    '[acbeam.config] freq.fRange(1) must be >= 0. Got: %g', f.fRange(1));
+                assert(f.fRange(2) > f.fRange(1), ...
+                    '[acbeam.config] freq.fRange(2) must be greater than fRange(1).');
+                if ~isinf(f.fRange(2))
+                    assert(f.fRange(2) <= f.SampleRate/2, ...
+                        '[acbeam.config] freq.fRange(2) = %.1f Hz exceeds Nyquist (%.1f Hz).', ...
+                        f.fRange(2), f.SampleRate/2);
+                end
             end
         end
 

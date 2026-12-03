@@ -1,4 +1,8 @@
-function test_steering_and_cbf_verification()
+function tests = test_steering_and_cbf_verification
+    tests = functiontests(localfunctions);
+end
+
+function test_main(testCase)
     fprintf('=== RUNNING test_steering_and_cbf_verification ===\n');
 
     %% 1. Setup basic geometry and configuration
@@ -202,6 +206,49 @@ function test_steering_and_cbf_verification()
         assert(diff_cbf_gpu < 1e-6, sprintf('GPU CBF diff too large: %e', diff_cbf_gpu));
         fprintf('  [PASS] GPU CBF matches CPU CBF within %e.\n', diff_cbf_gpu);
     end
+
+    % 3f. Corrupt file recovery under startFrom = 'latestFreq'
+    fprintf('Testing corrupt file recovery under startFrom = latestFreq...\n');
+    corrupt_csm_file = fullfile(test_dir, 'test_cbf_corrupt_rec.mat');
+    corrupt_csm_dir  = fullfile(test_dir, 'test_cbf_corrupt_rec');
+    mkdir(corrupt_csm_dir);
+    copyfile(fullfile(csm_dir, sprintf('CSM_%dHz_Overlap_%.2f_test_cbf_run.mat', cfg_cbf.freq.SampleRate, cfg_cbf.freq.BlockOverlap)), ...
+             fullfile(corrupt_csm_dir, sprintf('CSM_%dHz_Overlap_%.2f_test_cbf_corrupt_rec.mat', cfg_cbf.freq.SampleRate, cfg_cbf.freq.BlockOverlap)));
+    copyfile(csm_file, corrupt_csm_file);
+
+    corrupt_cbf_dir = fullfile(corrupt_csm_dir, 'CBF');
+    mkdir(corrupt_cbf_dir);
+    corrupt_cbf_path = fullfile(corrupt_cbf_dir, acbeam.utils.filename(cfg_cbf, 'test_cbf_corrupt_rec', 'CBF'));
+    fid = fopen(corrupt_cbf_path, 'w');
+    fwrite(fid, uint8(1:200));
+    fclose(fid);
+
+    acbeam.algorithms.cbf(corrupt_csm_file, array_coords, mesh, cfg_cbf, saveBatch=4, startFrom='latestFreq');
+    cbf_rec = load(corrupt_cbf_path);
+    assert(cbf_rec.latestFreqIdx == Nf_test, 'Corrupt file under latestFreq was not recomputed to completion');
+    fprintf('  [PASS] Corrupted file recovery under startFrom = latestFreq verified.\n');
+
+    % 3g. Corrupt file recovery under startFrom = 'firstFreq'
+    fprintf('Testing corrupt file recovery under startFrom = firstFreq...\n');
+    fid = fopen(corrupt_cbf_path, 'w');
+    fwrite(fid, uint8(1:200));
+    fclose(fid);
+
+    acbeam.algorithms.cbf(corrupt_csm_file, array_coords, mesh, cfg_cbf, saveBatch=4, startFrom='firstFreq');
+    cbf_rec_ff = load(corrupt_cbf_path);
+    assert(cbf_rec_ff.latestFreqIdx == Nf_test, 'Corrupt file under firstFreq was not cleanly recomputed');
+    fprintf('  [PASS] Corrupted file recovery under startFrom = firstFreq verified.\n');
+
+    % 3h. Incomplete file with latestFreqIdx <= 0 recovery under latestFreq
+    fprintf('Testing incomplete file with latestFreqIdx <= 0 recovery...\n');
+    mf_zero = matfile(corrupt_cbf_path, 'Writable', true);
+    mf_zero.latestFreqIdx = 0;
+    clear mf_zero;
+
+    acbeam.algorithms.cbf(corrupt_csm_file, array_coords, mesh, cfg_cbf, saveBatch=4, startFrom='latestFreq');
+    cbf_rec_zero = load(corrupt_cbf_path);
+    assert(cbf_rec_zero.latestFreqIdx == Nf_test, 'latestFreqIdx <= 0 was not purged and recomputed');
+    fprintf('  [PASS] Incomplete file with latestFreqIdx <= 0 recovery verified.\n');
 
     %% 4. Original Problem Stress Test (Memory and Batching on Dense Grid)
     if gpu_available
