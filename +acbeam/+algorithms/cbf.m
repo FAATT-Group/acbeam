@@ -36,9 +36,15 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %     - GPU acceleration                   (cfg.compute.use_gpu)
 %
 %   Execution and Checkpointing:
-%     Delegated to acbeam.internal.AlgorithmRunner and CheckpointManager.
-%     Results are written to a versioned v7.3 matfile [Ny x Nx x Nf] using
-%     partial writes every saveBatch frequencies, preserving progress if interrupted.
+%     Results are written to a v7.3 matfile [Ny x Nx x Nf] through
+%     acbeam.io.Checkpoint, with partial writes every saveBatch frequencies,
+%     so an interrupted run resumes with startFrom="latestFreq". A completed
+%     file is skipped, and a file computed with different parameters is
+%     recomputed.
+%
+%   This function is also the reference implementation for new methods:
+%   copy it, keep the argument parsing, and replace the steering vector
+%   and the two lines of the beamforming kernel.
 %
 % INPUT
 %   run_file  (1,1) string        path/identifier used to resolve CSM and output folders
@@ -59,7 +65,7 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 % OUTPUT
 %   No direct return value. Saves to matfile (default 'compact' naming style):
 %     <run_dir>/<run_name>/CBF/CBF_<fs>k_ov<ov>_L<Lx>_<Ly>_d<dx>_<dy>_C<Cx>_<Cy>_z<z>.mat
-%     Variables: b [Ny x Nx x Nf], fvec [1 x Nf], mesh, z, PSF, latestFreqIdx
+%     Variables: b [Ny x Nx x Nf], fvec [1 x Nf], mesh, z, PSF, latestFreqIdx, meta
 %     (latestFreqIdx records checkpoint index for resumption via startFrom="latestFreq")
 %
 % EXAMPLE
@@ -76,7 +82,7 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
 %   acbeam.algorithms.cbf('data/run01.mat', array, mesh, cfg);
 %
 % SEE ALSO
-%   acbeam.internal.AlgorithmRunner, acbeam.internal.CheckpointManager,
+%   acbeam.io.Checkpoint, acbeam.csm.preprocess, acbeam.utils.resolveDevice,
 %   acbeam.csm.build, acbeam.csm.load, acbeam.steering.monopole,
 %   acbeam.array.psf, acbeam.csm.diagRemove, acbeam.csm.coherenceWeighting
 %
@@ -133,17 +139,81 @@ function cbf(run_file, arg2, arg3, arg4, varargin)
         options.startFrom = string(p.Results.startFrom);
     end
 
-    % ------------------------------------------------------------------
-    % Execute via modular AlgorithmRunner
-    % ------------------------------------------------------------------
-    acbeam.internal.AlgorithmRunner.execute("CBF", @cbf_kernel, ...
-        run_file, array, mesh, cfg, options);
-end
+    caller = "acbeam.algorithms.cbf";
 
-% ----------------------------------------------------------------------
-% Pure numerical CBF kernel: b(n,k) = h_k^H * CSM_k * h_k
-% ----------------------------------------------------------------------
-function b_k = cbf_kernel(CSM_k, H_k, ~)
-    CH  = pagemtimes(CSM_k, H_k);
-    b_k = sum(conj(H_k) .* CH, 1);
+    % ------------------------------------------------------------------
+    % Output file and checkpoint
+    % Checked before any CSM work, so completed runs exit immediately
+    % ------------------------------------------------------------------
+    [save_path, nameFile] = acbeam.utils.outputPath(run_file, "CBF", cfg);
+
+    fvec = cfg.freqVector;
+    Nf   = numel(fvec);
+    Ny   = mesh.gridSize(1);
+    Nx   = mesh.gridSize(2);
+
+    ck = acbeam.io.Checkpoint(save_path, startFrom=options.startFrom, caller=caller, ...
+        meta=acbeam.io.Checkpoint.buildMeta("CBF", cfg, array, mesh));
+    ck.declare("b", [Ny Nx Nf], class="single", complex=true, progressDim=3);
+    k0 = ck.prepare(Nf);
+
+    if ck.isDone
+        fprintf('[%s] All %d frequencies already computed. Skipping %s.\n', caller, Nf, nameFile);
+        return;
+    end
+
+    % ------------------------------------------------------------------
+    % CSM: compute if requested, then open the matfile for partial reading
+    % ------------------------------------------------------------------
+    if cfg.proc.CSMCalculus
+        if isempty(options.data)
+            acbeam.csm.build(run_file, cfg);
+        else
+            acbeam.csm.build(run_file, options.data, cfg);
+        end
+    end
+    CSM = acbeam.csm.load(run_file, cfg, 'k', -1);   % matfile, CSM [M x M x Nf]
+
+    % ------------------------------------------------------------------
+    % Fresh run: allocate the file and store the PSF. The PSF is released
+    % right after, so the [Ny x Nx x Nf] array does not stay resident
+    % during the beamforming loop
+    % ------------------------------------------------------------------
+    if ck.isFresh
+        PSF = acbeam.array.psf(array, mesh, cfg);
+        ck.init(fvec=fvec, mesh=mesh, z=cfg.mesh.z, PSF=PSF);
+        clear PSF;
+    end
+
+    cfg = acbeam.utils.resolveDevice(cfg, caller);
+
+    % ------------------------------------------------------------------
+    % Beamforming loop: one batch of frequencies per iteration, written to
+    % disk at the end of each batch
+    % ------------------------------------------------------------------
+    batch = options.saveBatch;
+    if k0 > 1
+        fprintf('[%s] Resuming CBF loop from frequency %d/%d (batch=%d)...\n', caller, k0, Nf, batch);
+    else
+        fprintf('[%s] Starting CBF loop (%d frequencies, batch=%d)...\n', caller, Nf, batch);
+    end
+    t0 = tic;
+
+    for kb = k0:batch:Nf
+        k_end = min(kb + batch - 1, Nf);
+
+        CSM_k = acbeam.utils.to_device(CSM.CSM(:, :, kb:k_end), cfg);              % [M x M x nf]
+        H_k   = acbeam.steering.monopole(array, mesh, cfg, ...
+                    frequency=fvec(kb:k_end), normalized=true, verbose=false);      % [M x Ngrid x nf]
+        [CSM_k, H_k] = acbeam.csm.preprocess(CSM_k, H_k, cfg);
+
+        % Kernel: b(n,k) = h_k^H * CSM_k * h_k
+        CH  = pagemtimes(CSM_k, H_k);                                               % [M x Ngrid x nf]
+        b_k = sum(conj(H_k) .* CH, 1);                                              % [1 x Ngrid x nf]
+
+        ck.write(kb:k_end, b=reshape(b_k, Ny, Nx, []));
+    end
+
+    ck.finalize();
+    fprintf('[%s] Done in %.1f s. Saved to: %s\n', caller, toc(t0), save_path);
 end

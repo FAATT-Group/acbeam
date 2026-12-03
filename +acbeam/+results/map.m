@@ -78,7 +78,7 @@ function [b_k, mesh, matFileObj] = map(run_file, cfg, options)
     arguments (Input)
         run_file (1,1) string
         cfg      (1,1) acbeam.config
-        options.method      (1,1) string  {mustBeMember(options.method, "CBF")} = 'CBF'
+        options.method      (1,1) string  {mustBeMember(options.method, ["CBF", "DBF"])} = 'CBF'
         options.k           (1,1) int16   = int16(0)
         options.todB        (1,1) logical = true
         options.plot        (1,1) logical = false

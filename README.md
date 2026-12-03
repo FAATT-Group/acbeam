@@ -267,14 +267,16 @@ acbeam/
     │   ├── build.m                 compute CSM from raw data, save v7.3
     │   ├── load.m                  load full CSM or single frequency slice
     │   ├── diagRemove.m            zero main diagonal
-    │   └── coherenceWeighting.m    per-mic coherence weights [M×1]
+    │   ├── coherenceWeighting.m    per-mic coherence weights [M×1]
+    │   └── preprocess.m            CW + diagonal removal + hard-wall correction
     │
     ├── +mesh/                      scan plane grid
     │   ├── build.m                 dispatch to mesh type
     │   └── rectangular.m           uniform Cartesian grid
     │
     ├── +steering/                  array steering (propagation models)
-    │   └── monopole.m              free-field monopole + Mach correction
+    │   ├── monopole.m              free-field monopole + Mach correction
+    │   └── dipole.m                compact dipole of prescribed axis + Mach correction
     │
     ├── +array/                     array characterization
     │   ├── psf.m                   Point Spread Function [Ny×Nx×Nf]
@@ -285,8 +287,12 @@ acbeam/
     │   └── save.m                  saves synthetic CSM to acbeam format
     │
     ├── +algorithms/                beamforming algorithms
-    │   └── cbf.m                   Conventional Beamforming
-    │                               (DAMAS, CLEAN — future)
+    │   ├── cbf.m                   Conventional Beamforming (reference implementation)
+    │   └── dbf.m                   Dipole Beamforming, fixed orientation (not yet validated)
+    │                               (DAMAS, CLEAN-SC — future; see CONTRIBUTING.md)
+    │
+    ├── +io/                        output files
+    │   └── Checkpoint.m            partial writes, resume, corrupt-file recovery, meta check
     │
     ├── +results/                   post-processing and visualization
     │   ├── map.m                   load map, convert to dB, plot
@@ -297,7 +303,9 @@ acbeam/
         ├── calibrate.m             compute microphone calibration factors
         ├── readuff.m               read Universal File Format (.unv/uff)
         ├── to_device.m             transfer array to GPU or CPU
+        ├── resolveDevice.m         check GPU once, fall back to CPU
         ├── filename.m              generates standard result filenames
+        ├── outputPath.m            output folder + file name of a method
         ├── mustBeMatrixOrMatFile.m validation helper for matrices
         └── mustBeTextOrFunction.m  validation helper
 ```
