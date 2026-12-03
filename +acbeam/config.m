@@ -118,6 +118,11 @@ classdef config
             ...                       %   0 = disabled (default) | 1 = enabled
             'PSFNorm',        1,  ... % PSF normalization reference point
             ...                       %   0 = mesh center | 1 = ROI center (default)
+            'PSFDiagonalRemove', false, ... % diagonal removal also in the PSF used to
+            ...                       %   normalize ROI spectra (acbeam.results.spectrum)
+            ...                       %   false = PSF of the full CSM (default)
+            ...                       %   true  = PSF with the CSM diagonal removed, as the map
+            ...                       %   (only applied when DiagonalRemove = 1)
             'ArrayReduction', 0,  ... % microphone array reduction
             ...                       %   0 = full array (default) | 1 = subset
             'MicSetting',     [], ... % mic indices to keep (if ArrayReduction=1)
@@ -356,6 +361,9 @@ classdef config
             fprintf('    DiagonalRemove = %d\n',               cfg.proc.DiagonalRemove);
             fprintf('    CW             = %d\n',               cfg.proc.CW);
             fprintf('    PSFNorm        = %d\n',               cfg.proc.PSFNorm);
+            if isfield(cfg.proc, 'PSFDiagonalRemove')
+                fprintf('    PSF DR         = %d\n',               cfg.proc.PSFDiagonalRemove);
+            end
             fprintf('    HardWall       = %d\n',               cfg.proc.HardWall);
             fprintf('    namingStyle    = %s\n',               cfg.proc.namingStyle);
             fprintf('  Compute\n');
@@ -472,6 +480,10 @@ classdef config
                 '[acbeam.config] proc.CW must be 0 or 1. Got: %g', p.CW);
             assert(ismember(p.PSFNorm, [0 1]), ...
                 '[acbeam.config] proc.PSFNorm must be 0 or 1. Got: %g', p.PSFNorm);
+            if isfield(p, 'PSFDiagonalRemove')
+                assert(isscalar(p.PSFDiagonalRemove) && ismember(p.PSFDiagonalRemove, [0 1]), ...
+                    '[acbeam.config] proc.PSFDiagonalRemove must be true or false.');
+            end
             assert(ismember(p.ArrayReduction, [0 1]), ...
                 '[acbeam.config] proc.ArrayReduction must be 0 or 1. Got: %g', p.ArrayReduction);
             if p.ArrayReduction == 1
