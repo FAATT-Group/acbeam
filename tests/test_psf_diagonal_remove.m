@@ -33,7 +33,8 @@ function test_psf_diagonal_remove()
     acbeam.algorithms.cbf(runFile, array, mesh, cfg);
 
     cfg.proc.PSFDiagonalRemove = false;
-    e0 = acbeam.results.spectrum(runFile, cfg) - ref(:);
+    e0 = acbeam.results.spectrum(runFile, cfg) - ref(:);       % legacy (default)
+    cfg.proc.PSFlegacy = false;
     cfg.proc.PSFDiagonalRemove = true;
     e1 = acbeam.results.spectrum(runFile, cfg) - ref(:);
     eM = acbeam.results.spectrum(runFile, cfg, array=array) - ref(:);

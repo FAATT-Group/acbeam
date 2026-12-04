@@ -40,11 +40,21 @@ First public release planned as 1.0.0, together with the SoftwareX submission.
 - Point spread function and beamwidth (`acbeam.array.psf`,
   `acbeam.array.beamwidth`).
 - ROI-integrated spectra for several planes and ROIs (`acbeam.results.spectrum`)
-  and map inspection (`acbeam.results.map`). With `cfg.proc.PSFDiagonalRemove`
-  (default `false`) and diagonal removal, the ROI integral of the signed map is
-  normalized by the map of a unit monopole at the ROI centre computed with the
-  same steering vectors and diagonal removal, instead of the full-CSM PSF, which
-  underestimates the level increasingly with frequency.
+  and map inspection (`acbeam.results.map`).
+- PSF normalization of ROI spectra selected by `cfg.proc.PSFlegacy` and
+  `cfg.proc.PSFDiagonalRemove`:
+  - `PSFlegacy = true` (default): original methodology, unchanged. Stored PSF
+    of a unit source at the mesh centre (full CSM, phase-only steering, no
+    flow) and `|b|`. For a ROI not centred on the mesh this PSF is integrated
+    off its peak and overestimates the level.
+  - `PSFlegacy = false`, `PSFDiagonalRemove = false`: the same PSF with the unit
+    source at the ROI centre (file tag `psfROI`).
+  - `PSFlegacy = false`, `PSFDiagonalRemove = true` and diagonal removal: the
+    signed ROI integral of the map normalized by the map of a unit monopole at
+    the ROI centre computed with the same steering vectors and diagonal removal
+    (file tag `psfDR`). The full-CSM PSF underestimates the level increasingly
+    with frequency when the diagonal is removed.
+  - `PSFlegacy = true` with `PSFDiagonalRemove = true` is an error.
 - `cfg.compute.compressOutput` (default `true`): with `false`, CBF/DBF map files
   are created by `save -v7.3 -nocompression`, so checkpoint writes and partial
   reads skip HDF5 deflate. For a 241 x 241 x 601 map, allocation plus writes
