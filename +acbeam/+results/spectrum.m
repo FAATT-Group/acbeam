@@ -20,34 +20,33 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 %
 %     S(f) = sum_{n ∈ ROI} b(n,f) / sum_{n ∈ ROI} PSF(n,f)
 %
-%   Three PSF normalizations are available:
+%   with |b| integrated over the ROI. The PSF is the map of a unit point
+%   source evaluated over the ROI points, set by two independent options:
 %
-%   1. cfg.proc.PSFlegacy = true (default): original methodology, kept
-%      unchanged for reproducibility. The PSF is the one stored by
-%      acbeam.algorithms.cbf, i.e. the map of a unit point source at the
-%      MESH centre computed from the full CSM with phase-only steering
-%      vectors and no flow (unit peak), and |b| is integrated. For a ROI
-%      that is not centred on the mesh this PSF is integrated off its peak.
+%   cfg.proc.PSFCenter    position of the unit source
+%     "mesh" (default)    mesh centre
+%     "roi"               ROI centre
 %
-%   2. cfg.proc.PSFlegacy = false, cfg.proc.PSFDiagonalRemove = false:
-%      the same PSF definition as 1, with the unit point source at the ROI
-%      centre (computed over the ROI points), and |b| is integrated.
-%      For a ROI centred on the mesh it equals 1. File tag "psfROI".
+%   cfg.proc.PSFSteering  steering vectors of the PSF
+%     "phase" (default)   phase-only vectors without flow, normalized by 1/M,
+%                         PSF(n) = |(1/M) sum_m exp(-j w (r_nm - r_cm)/c)|^2,
+%                         unit peak (acbeam.array.psf)
+%     "monopole"          the steering vectors of the map
+%                         (acbeam.steering.monopole with the Mach number,
+%                         amplitude R_on/R_mn and normalization of cfg),
+%                         PSF(n) = |h_n^H g_c|^2 with g_c the unnormalized
+%                         transfer vector of the source position, so that a
+%                         point source at that position is recovered
+%                         (exactly without diagonal removal, within
+%                         1 - sum A^4/(sum A^2)^2 ~ (M-1)/M with it)
 %
-%   3. cfg.proc.PSFlegacy = false, cfg.proc.PSFDiagonalRemove = true and
-%      cfg.proc.DiagonalRemove = 1: the map of a unit monopole at the ROI
-%      centre computed over the ROI with the same steering vectors and the
-%      same diagonal removal as b (coherence weighting and hard-wall factor
-%      are not applied to it), and the signed sum of b:
-%
-%        S(f) = sum_{n ∈ ROI} b(n,f) / sum_{n ∈ ROI} h_n^H (g0 g0^H - diag) h_n
-%
-%      so that a point source at the ROI centre is recovered exactly.
-%      Frequencies with a non-positive signed sum return NaN. File tag
-%      "psfDR". With 1 and 2 the level is underestimated increasingly with
-%      frequency when the diagonal is removed.
-%
-%   PSFlegacy = true together with PSFDiagonalRemove = true is an error.
+%   "mesh" + "phase" is the original methodology (Amaral et al. 2019),
+%   kept unchanged for reproducibility: the PSF stored in the CBF file by
+%   acbeam.algorithms.cbf is read over the ROI points. For a ROI not
+%   centred on the mesh this PSF is integrated off its peak. The other
+%   combinations compute the PSF over the ROI points and add the file tag
+%   "psfROI", "psfMonopole" or "psfROIMonopole". Coherence weighting and
+%   the hard-wall factor are not applied to the PSF.
 %
 %   The ROI is defined by:
 %     center: [mesh.center + cfg.roi.DeltaX, mesh.center + cfg.roi.DeltaY]
@@ -68,9 +67,10 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 %                         recomputing (default: false)
 %   tag         string    custom ROI/spectrum identifier appended to filename (default: "")
 %   includeROI  logical   include ROI dimensions in filename (default: true)
-%   array       (:,3)     microphone positions for normalizations 2 and 3
-%                         (default: read from the file metadata, required
-%                         for files written before acbeam 1.0.0)
+%   array       (:,3)     microphone positions, used when the PSF is not
+%                         the stored one (default: read from the file
+%                         metadata, required for files written before
+%                         acbeam 1.0.0)
 %
 % OUTPUT
 %   spec         (:,1) double   frequency spectrum
@@ -153,26 +153,15 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     cleanupWarn = onCleanup(@() warning(warnState));
 
     % PSF normalization mode, tagged in the file name (see DESCRIPTION)
-    %   legacy : stored PSF (mesh centre) and |b|        cfg.proc.PSFlegacy = true
-    %   psfROI : same PSF centred on the ROI and |b|     PSFlegacy = false
-    %   psfDR  : PSF with the steering and DR of b       PSFlegacy = false, PSFDiagonalRemove = true
-    psfLegacy = ~isfield(cfg.proc, 'PSFlegacy') || cfg.proc.PSFlegacy;
-    psfDRopt  = isfield(cfg.proc, 'PSFDiagonalRemove') && cfg.proc.PSFDiagonalRemove;
-    if psfLegacy && psfDRopt
-        error('acbeam:results:spectrum:psfLegacyConflict', ...
-            ['cfg.proc.PSFDiagonalRemove = true requires cfg.proc.PSFlegacy = false ' ...
-             '(PSFlegacy = true reproduces the original normalization).']);
-    end
-    if psfDRopt && ~cfg.proc.DiagonalRemove
-        warning('acbeam:results:spectrum:psfDRwithoutDR', ...
-            'cfg.proc.PSFDiagonalRemove is ignored because cfg.proc.DiagonalRemove = 0.');
-    end
-    psfDR  = ~psfLegacy && psfDRopt && cfg.proc.DiagonalRemove && cfg.proc.PSFNorm;
-    psfROI = ~psfLegacy && ~psfDR && cfg.proc.PSFNorm;
-    specTag = options.tag;
+    [psfCenter, psfSteering] = psfOptions(cfg.proc);
+    psfLegacy = psfCenter == "mesh" && psfSteering == "phase";
     modeTag = "";
-    if psfDR,  modeTag = "psfDR";  end
-    if psfROI, modeTag = "psfROI"; end
+    if cfg.proc.PSFNorm && ~psfLegacy
+        modeTag = "psf";
+        if psfCenter == "roi",        modeTag = modeTag + "ROI";      end
+        if psfSteering == "monopole", modeTag = modeTag + "Monopole"; end
+    end
+    specTag = options.tag;
     if modeTag ~= ""
         if specTag == ""
             specTag = modeTag;
@@ -363,13 +352,7 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     %
     % sum over dims 1 and 2 (spatial), squeeze to [Nf x 1]
     % ------------------------------------------------------------------
-    % With PSF diagonal removal the signed map is integrated (consistent
-    % with PSF_DR), otherwise |b| as in previous versions.
-    if psfDR
-        b_roi = real(b_roi);
-    else
-        b_roi = abs(b_roi);
-    end
+    b_roi = abs(b_roi);
     spec = squeeze(sum(b_roi, [1 2]));      % [Nf x 1]
 
     % ------------------------------------------------------------------
@@ -383,14 +366,13 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     PSFnorm = ones(numel(freq), 1);         % default: no normalization
 
     if cfg.proc.PSFNorm
-        if psfDR
-            array   = runArray(mfData, options.array);
-            PSF_roi = consistentPSF(mesh, iy, ix, [ref_x ref_y], freq, cfg, array);
-        elseif psfROI
-            array   = runArray(mfData, options.array);
-            PSF_roi = roiCentredPSF(mesh, iy, ix, [ref_x ref_y], cfg, array);
+        if ~psfLegacy
+            array  = runArray(mfData, options.array);
+            centre = mesh.center;
+            if psfCenter == "roi", centre = [ref_x ref_y]; end
+            PSF_roi = computePSF(mesh, iy, ix, centre, freq, cfg, array, psfSteering);
         else
-            % Original methodology (cfg.proc.PSFlegacy = true): do not change
+            % Original methodology (PSFCenter = "mesh", PSFSteering = "phase"): do not change
             psf_size = size(mfData, 'PSF');
             if numel(psf_size) == 2
                 PSF_roi = abs(mfData.PSF(iy, ix));
@@ -400,13 +382,6 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
         end
         PSFnorm = squeeze(sum(PSF_roi, [1 2]));           % [Nf x 1]
         spec    = spec ./ PSFnorm;
-    end
-
-    if psfDR && any(spec <= 0)
-        warning('acbeam:results:spectrum:nonPositive', ...
-            '%d frequencies have a non-positive ROI integral with PSF diagonal removal; set to NaN.', ...
-            nnz(spec <= 0));
-        spec(spec <= 0) = NaN;
     end
 
     % ------------------------------------------------------------------
@@ -438,9 +413,9 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
     specStruct.z           = cfg.mesh.z;
     specStruct.PSFNormVec  = PSFnorm;
     specStruct.PSFNormBool = cfg.proc.PSFNorm;
-    specStruct.PSFDiagonalRemove = psfDR;
-    specStruct.PSFlegacy   = psfLegacy;
-    specStruct.PSFmode     = string(modeTag);         % "" (legacy) | "psfROI" | "psfDR"
+    specStruct.PSFCenter   = psfCenter;
+    specStruct.PSFSteering = psfSteering;
+    specStruct.PSFmode     = string(modeTag);         % "" (legacy) | "psfROI" | "psfMonopole" | "psfROIMonopole"
     specStruct.todB        = options.todB;
     specStruct.method      = options.method;
     if options.tag ~= ""
@@ -458,11 +433,35 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 end
 
 
+function [center, steering] = psfOptions(p)
+% PSF options of cfg.proc, with the defaults of the original methodology.
+    center   = "mesh";
+    steering = "phase";
+    if isfield(p, 'PSFCenter') && ~isempty(p.PSFCenter),     center   = lower(string(p.PSFCenter));   end
+    if isfield(p, 'PSFSteering') && ~isempty(p.PSFSteering), steering = lower(string(p.PSFSteering)); end
+    if ~any(center == ["mesh", "roi"])
+        error('acbeam:results:spectrum:psfCenter', 'cfg.proc.PSFCenter must be "mesh" or "roi".');
+    end
+    if ~any(steering == ["phase", "monopole"])
+        error('acbeam:results:spectrum:psfSteering', 'cfg.proc.PSFSteering must be "phase" or "monopole".');
+    end
+    if isfield(p, 'PSFDiagonalRemove') && p.PSFDiagonalRemove
+        error('acbeam:results:spectrum:psfRemoved', ...
+            'cfg.proc.PSFDiagonalRemove was removed: use cfg.proc.PSFCenter and cfg.proc.PSFSteering.');
+    end
+    if isfield(p, 'PSFlegacy') && ~p.PSFlegacy
+        error('acbeam:results:spectrum:psfRemoved', ...
+            ['cfg.proc.PSFlegacy was removed: the original normalization is PSFCenter = "mesh" ' ...
+             'with PSFSteering = "phase" (default).']);
+    end
+end
+
+
 function array = runArray(mfData, array)
 % Microphone positions of the map: the array option, else the file metadata.
     if isempty(array)
         assert(ismember('meta', who(mfData)), 'acbeam:results:spectrum:array', ...
-            ['cfg.proc.PSFlegacy = false needs the microphone positions: the file has ' ...
+            ['A PSF other than the stored one needs the microphone positions: the file has ' ...
              'no metadata, pass array=positions.']);
         meta  = mfData.meta;
         array = meta.params.array;
@@ -470,32 +469,28 @@ function array = runArray(mfData, array)
 end
 
 
-function P = roiCentredPSF(mesh, iy, ix, centre, cfg, array)
-% PSF of the original methodology (full CSM, phase-only steering, no flow,
-% unit peak) for a unit point source at the ROI centre, evaluated over the
-% ROI points. Returns [nRy x nRx x Nf].
+function P = computePSF(mesh, iy, ix, centre, freq, cfg, array, steering)
+% PSF of a unit point source at centre, evaluated over the ROI points.
+%   "phase"   : acbeam.array.psf (phase-only, no flow, 1/M, unit peak)
+%   "monopole": |h_n^H g_c|^2 with the steering vectors h of the map and the
+%               unnormalized transfer vector g_c of the source position
+% Returns [nRy x nRx x Nf].
     sub.X = mesh.X(iy, ix);  sub.Y = mesh.Y(iy, ix);
     sub.gridSize = size(sub.X);
     sub.center   = centre;
-    P = abs(gather(acbeam.array.psf(array, sub, cfg)));
-end
-
-
-function P = consistentPSF(mesh, iy, ix, centre, freq, cfg, array)
-% Map of a unit monopole at the ROI centre over the ROI points, with the
-% steering vectors and diagonal removal used for b. Returns [1 x 1 x Nf].
-    sub.X = mesh.X(iy, ix);  sub.Y = mesh.Y(iy, ix);  sub.gridSize = size(sub.X);
-    src.X = centre(1);       src.Y = centre(2);       src.gridSize = [1 1];
+    if steering == "phase"
+        P = abs(gather(acbeam.array.psf(array, sub, cfg)));
+        return
+    end
+    src.X = centre(1);  src.Y = centre(2);  src.gridSize = [1 1];
     Nf = numel(freq);
-    P  = zeros(1, 1, Nf);
+    P  = zeros([sub.gridSize Nf]);
     for kb = 1:64:Nf
         k  = kb:min(kb + 63, Nf);
         h  = acbeam.steering.monopole(array, sub, cfg, frequency=freq(k), verbose=false);   % [M x Nroi x nf]
-        g0 = acbeam.steering.monopole(array, src, cfg, frequency=freq(k), ...
+        gc = acbeam.steering.monopole(array, src, cfg, frequency=freq(k), ...
                  normalized=false, verbose=false);                                         % [M x 1 x nf]
-        C0 = pagemtimes(g0, 'none', g0, 'ctranspose');                                     % [M x M x nf]
-        C0 = acbeam.csm.diagRemove(C0);
-        Pk = real(sum(conj(h) .* pagemtimes(C0, h), [1 2]));                               % [1 x 1 x nf]
-        P(1, 1, k) = gather(Pk);
+        Pk = abs(pagemtimes(h, 'ctranspose', gc, 'none')) .^ 2;                            % [Nroi x 1 x nf]
+        P(:, :, k) = reshape(gather(Pk), [sub.gridSize numel(k)]);
     end
 end

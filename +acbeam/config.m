@@ -118,16 +118,15 @@ classdef config
             ...                       %   0 = disabled (default) | 1 = enabled
             'PSFNorm',        1,  ... % PSF normalization of ROI spectra (acbeam.results.spectrum)
             ...                       %   0 = none | 1 = normalized by the ROI-integrated PSF (default)
-            'PSFlegacy',      true, ... % PSF used to normalize ROI spectra
-            ...                       %   true  = original methodology (default): stored PSF,
-            ...                       %           unit source at the MESH centre, full CSM,
-            ...                       %           phase-only steering, |b|
-            ...                       %   false = PSF centred on the ROI (see PSFDiagonalRemove)
-            'PSFDiagonalRemove', false, ... % only with PSFlegacy = false
-            ...                       %   false = ROI-centred PSF of the original definition (default)
-            ...                       %   true  = PSF with the steering vectors and CSM diagonal
-            ...                       %           removal of the map, signed sum of b
-            ...                       %           (only applied when DiagonalRemove = 1)
+            'PSFCenter',      "mesh", ... % position of the unit source of the PSF
+            ...                       %   "mesh" = mesh centre (default, original methodology)
+            ...                       %   "roi"  = ROI centre
+            'PSFSteering',    "phase", ... % steering vectors of the PSF
+            ...                       %   "phase"    = phase-only, no flow, 1/M, unit peak
+            ...                       %                (default, original methodology)
+            ...                       %   "monopole" = acbeam.steering.monopole, as the map
+            ...                       %                (Mach, amplitude R_on/R_mn, normalization)
+            ...                       %   "mesh" + "phase" uses the PSF stored in the CBF file
             'ArrayReduction', 0,  ... % microphone array reduction
             ...                       %   0 = full array (default) | 1 = subset
             'MicSetting',     [], ... % mic indices to keep (if ArrayReduction=1)
@@ -370,11 +369,11 @@ classdef config
             fprintf('    DiagonalRemove = %d\n',               cfg.proc.DiagonalRemove);
             fprintf('    CW             = %d\n',               cfg.proc.CW);
             fprintf('    PSFNorm        = %d\n',               cfg.proc.PSFNorm);
-            if isfield(cfg.proc, 'PSFlegacy')
-                fprintf('    PSFlegacy      = %d\n',               cfg.proc.PSFlegacy);
+            if isfield(cfg.proc, 'PSFCenter')
+                fprintf('    PSFCenter      = %s\n',               cfg.proc.PSFCenter);
             end
-            if isfield(cfg.proc, 'PSFDiagonalRemove')
-                fprintf('    PSF DR         = %d\n',               cfg.proc.PSFDiagonalRemove);
+            if isfield(cfg.proc, 'PSFSteering')
+                fprintf('    PSFSteering    = %s\n',               cfg.proc.PSFSteering);
             end
             fprintf('    HardWall       = %d\n',               cfg.proc.HardWall);
             fprintf('    namingStyle    = %s\n',               cfg.proc.namingStyle);
@@ -495,16 +494,20 @@ classdef config
                 '[acbeam.config] proc.CW must be 0 or 1. Got: %g', p.CW);
             assert(ismember(p.PSFNorm, [0 1]), ...
                 '[acbeam.config] proc.PSFNorm must be 0 or 1. Got: %g', p.PSFNorm);
-            if isfield(p, 'PSFDiagonalRemove')
-                assert(isscalar(p.PSFDiagonalRemove) && ismember(p.PSFDiagonalRemove, [0 1]), ...
-                    '[acbeam.config] proc.PSFDiagonalRemove must be true or false.');
+            if isfield(p, 'PSFCenter')
+                assert(any(strcmpi(string(p.PSFCenter), ["mesh", "roi"])), ...
+                    '[acbeam.config] proc.PSFCenter must be "mesh" or "roi".');
             end
-            if isfield(p, 'PSFlegacy')
-                assert(isscalar(p.PSFlegacy) && ismember(p.PSFlegacy, [0 1]), ...
-                    '[acbeam.config] proc.PSFlegacy must be true or false.');
-                assert(~(p.PSFlegacy && isfield(p, 'PSFDiagonalRemove') && p.PSFDiagonalRemove), ...
-                    '[acbeam.config] proc.PSFDiagonalRemove = true requires proc.PSFlegacy = false.');
+            if isfield(p, 'PSFSteering')
+                assert(any(strcmpi(string(p.PSFSteering), ["phase", "monopole"])), ...
+                    '[acbeam.config] proc.PSFSteering must be "phase" or "monopole".');
             end
+            % Options removed in favour of PSFCenter and PSFSteering
+            assert(~isfield(p, 'PSFDiagonalRemove') || ~p.PSFDiagonalRemove, ...
+                '[acbeam.config] proc.PSFDiagonalRemove was removed: use proc.PSFCenter and proc.PSFSteering.');
+            assert(~isfield(p, 'PSFlegacy') || p.PSFlegacy, ...
+                ['[acbeam.config] proc.PSFlegacy was removed: the original normalization is ' ...
+                 'PSFCenter = "mesh" with PSFSteering = "phase" (default).']);
             assert(ismember(p.ArrayReduction, [0 1]), ...
                 '[acbeam.config] proc.ArrayReduction must be 0 or 1. Got: %g', p.ArrayReduction);
             if p.ArrayReduction == 1
