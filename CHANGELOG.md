@@ -41,20 +41,23 @@ First public release planned as 1.0.0, together with the SoftwareX submission.
   `acbeam.array.beamwidth`).
 - ROI-integrated spectra for several planes and ROIs (`acbeam.results.spectrum`)
   and map inspection (`acbeam.results.map`).
-- PSF normalization of ROI spectra selected by `cfg.proc.PSFlegacy` and
-  `cfg.proc.PSFDiagonalRemove`:
-  - `PSFlegacy = true` (default): original methodology, unchanged. Stored PSF
-    of a unit source at the mesh centre (full CSM, phase-only steering, no
-    flow) and `|b|`. For a ROI not centred on the mesh this PSF is integrated
-    off its peak and overestimates the level.
-  - `PSFlegacy = false`, `PSFDiagonalRemove = false`: the same PSF with the unit
-    source at the ROI centre (file tag `psfROI`).
-  - `PSFlegacy = false`, `PSFDiagonalRemove = true` and diagonal removal: the
-    signed ROI integral of the map normalized by the map of a unit monopole at
-    the ROI centre computed with the same steering vectors and diagonal removal
-    (file tag `psfDR`). The full-CSM PSF underestimates the level increasingly
-    with frequency when the diagonal is removed.
-  - `PSFlegacy = true` with `PSFDiagonalRemove = true` is an error.
+- PSF normalization of ROI spectra (`|b|` integrated over the ROI) set by two
+  independent options:
+  - `cfg.proc.PSFCenter`: position of the unit source of the PSF, `"mesh"`
+    (default) or `"roi"`.
+  - `cfg.proc.PSFSteering`: `"phase"` (default, phase-only vectors without
+    flow, `1/M`, unit peak) or `"monopole"` (the steering vectors of the map,
+    `acbeam.steering.monopole` with Mach number, amplitude `R_on/R_mn` and
+    normalization, so that a point source at the PSF centre is recovered).
+  - `"mesh"` + `"phase"` is the original methodology, unchanged: the PSF stored
+    in the CBF file. For a ROI not centred on the mesh this PSF is integrated
+    off its peak and overestimates the level. The other combinations are
+    computed over the ROI points (file tags `psfROI`, `psfMonopole`,
+    `psfROIMonopole`).
+  - The options `PSFlegacy` and `PSFDiagonalRemove` (PSF with diagonal removal
+    and signed ROI sum, non-positive at many frequencies on wind-tunnel data)
+    were removed before the release. `PSFlegacy = false` or
+    `PSFDiagonalRemove = true` raise an error.
 - `cfg.compute.compressOutput` (default `true`): with `false`, CBF/DBF map files
   are created by `save -v7.3 -nocompression`, so checkpoint writes and partial
   reads skip HDF5 deflate. For a 241 x 241 x 601 map, allocation plus writes
