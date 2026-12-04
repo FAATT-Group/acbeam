@@ -116,13 +116,18 @@ classdef config
             ...                       %   0 = keep | 1 = remove (default)
             'CW',             0,  ... % coherence weighting (array shading)
             ...                       %   0 = disabled (default) | 1 = enabled
-            'PSFNorm',        1,  ... % PSF normalization reference point
-            ...                       %   0 = mesh center | 1 = ROI center (default)
-            'PSFDiagonalRemove', false, ... % diagonal removal also in the PSF used to
-            ...                       %   normalize ROI spectra (acbeam.results.spectrum)
-            ...                       %   false = PSF of the full CSM (default)
-            ...                       %   true  = PSF with the CSM diagonal removed, as the map
-            ...                       %   (only applied when DiagonalRemove = 1)
+            'PSFNorm',        1,  ... % PSF normalization of ROI spectra (acbeam.results.spectrum)
+            ...                       %   0 = none | 1 = normalized by the ROI-integrated PSF (default)
+            'PSFlegacy',      true, ... % PSF used to normalize ROI spectra
+            ...                       %   true  = original methodology (default): stored PSF,
+            ...                       %           unit source at the MESH centre, full CSM,
+            ...                       %           phase-only steering, |b|
+            ...                       %   false = PSF centred on the ROI (see PSFDiagonalRemove)
+            'PSFDiagonalRemove', false, ... % only with PSFlegacy = false
+            ...                       %   false = ROI-centred PSF of the original definition (default)
+            ...                       %   true  = PSF with the steering vectors and CSM diagonal
+            ...                       %           removal of the map, signed sum of b
+            ...                       %           (only applied when DiagonalRemove = 1)
             'ArrayReduction', 0,  ... % microphone array reduction
             ...                       %   0 = full array (default) | 1 = subset
             'MicSetting',     [], ... % mic indices to keep (if ArrayReduction=1)
@@ -365,6 +370,9 @@ classdef config
             fprintf('    DiagonalRemove = %d\n',               cfg.proc.DiagonalRemove);
             fprintf('    CW             = %d\n',               cfg.proc.CW);
             fprintf('    PSFNorm        = %d\n',               cfg.proc.PSFNorm);
+            if isfield(cfg.proc, 'PSFlegacy')
+                fprintf('    PSFlegacy      = %d\n',               cfg.proc.PSFlegacy);
+            end
             if isfield(cfg.proc, 'PSFDiagonalRemove')
                 fprintf('    PSF DR         = %d\n',               cfg.proc.PSFDiagonalRemove);
             end
@@ -490,6 +498,12 @@ classdef config
             if isfield(p, 'PSFDiagonalRemove')
                 assert(isscalar(p.PSFDiagonalRemove) && ismember(p.PSFDiagonalRemove, [0 1]), ...
                     '[acbeam.config] proc.PSFDiagonalRemove must be true or false.');
+            end
+            if isfield(p, 'PSFlegacy')
+                assert(isscalar(p.PSFlegacy) && ismember(p.PSFlegacy, [0 1]), ...
+                    '[acbeam.config] proc.PSFlegacy must be true or false.');
+                assert(~(p.PSFlegacy && isfield(p, 'PSFDiagonalRemove') && p.PSFDiagonalRemove), ...
+                    '[acbeam.config] proc.PSFDiagonalRemove = true requires proc.PSFlegacy = false.');
             end
             assert(ismember(p.ArrayReduction, [0 1]), ...
                 '[acbeam.config] proc.ArrayReduction must be 0 or 1. Got: %g', p.ArrayReduction);

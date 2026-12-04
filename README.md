@@ -405,8 +405,12 @@ cfg.roi.tag            = "";       % optional identifier/tag (e.g. 'prop', 'airf
 cfg.proc.CSMCalculus    = 0;       % 0=load, 1=compute
 cfg.proc.DiagonalRemove = 1;       % remove CSM diagonal (0=keep, 1=remove)
 cfg.proc.CW             = 0;       % coherence weighting (0=disabled, 1=enabled)
-cfg.proc.PSFNorm        = 1;       % PSF normalization (0=mesh center, 1=ROI center)
-cfg.proc.PSFDiagonalRemove = false; % ROI spectra: PSF with the same diagonal removal as the map
+cfg.proc.PSFNorm        = 1;       % ROI spectra normalized by the ROI-integrated PSF (0=no, 1=yes)
+cfg.proc.PSFlegacy      = true;    % true: original PSF (unit source at the MESH centre, full CSM,
+                                   %   phase-only steering), reproduces earlier results
+                                   % false: PSF centred on the ROI (see PSFDiagonalRemove)
+cfg.proc.PSFDiagonalRemove = false; % with PSFlegacy=false: PSF with the steering and diagonal
+                                   %   removal of the map, signed ROI sum (NaN where <= 0)
 cfg.proc.ArrayReduction = 0;       % use mic subset (0=full array, 1=subset)
 cfg.proc.MicSetting     = [];      % mic indices to keep (if ArrayReduction=1)
 cfg.proc.BWCalculus     = 0;       % beamwidth computation (0=load BW.mat, 1=compute)
@@ -469,6 +473,7 @@ addpath(fullfile(pwd, 'tests'));
 test_checkpoint                                % file handling, resume, CBF and DBF
 test_dipole_steering                           % dipole steering vector vs Liu et al. (2008)
 test_psf_diagonal_remove                       % ROI spectrum with PSF diagonal removal
+test_psf_legacy                                % PSF normalization modes (legacy, ROI-centred)
 runtests('test_smart_naming')                  % output file naming
 runtests('test_steering_and_cbf_verification') % steering vectors and CBF
 runtests('test_synthetic_and_custom_freq')     % synthetic sources, custom frequencies
