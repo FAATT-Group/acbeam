@@ -48,7 +48,7 @@ function h = dipole(array, mesh, cfg, options)
 %   to the array it is close to the CBF (monopole) level.
 %
 %   Applying DPL to the already normalized monopole vector (versions
-%   before 1.0.0) gives levels scaled by about (omega/c)^2 and dependent
+%   before 0.1.0) gives levels scaled by about (omega/c)^2 and dependent
 %   on the dipole orientation. The monopole normalization of Amaral et
 %   al. (2019), sum_m |g_m|, is also not used here: with the strongly
 %   varying |D| of a dipole it biases the level by the mean of |D|.

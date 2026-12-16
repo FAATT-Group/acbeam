@@ -2,6 +2,8 @@
 
 A reusable MATLAB library for frequency-domain acoustic beamforming with microphone arrays: conventional beamforming (CBF), dipole beamforming with prescribed orientation (DBF), and the building blocks to add new methods. Designed to be installed once and used across multiple projects without copying code.
 
+> **Note:** acbeam is research software under active development (v0.x). Only the conventional beamforming pipeline has been validated, and interfaces may change between releases. See [Development Status](#development-status). Free for academic and non-commercial use, see [License](#license).
+
 ---
 
 ## Table of Contents
@@ -18,6 +20,7 @@ A reusable MATLAB library for frequency-domain acoustic beamforming with microph
 - [GPU Acceleration](#gpu-acceleration)
 - [Running the Tests](#running-the-tests)
 - [Contributing and Versioning](#contributing-and-versioning)
+- [Development Status](#development-status)
 - [Citing acbeam](#citing-acbeam)
 - [Authors](#authors)
 - [Acknowledgments](#acknowledgments)
@@ -58,20 +61,20 @@ Clone or download the repository to a fixed location on your machine:
 
 ```bash
 # Windows
-git clone https://github.com/FATT-Group/acoustic-beamforming.git C:/libs/acbeam
+git clone https://github.com/FAATT-Group/acoustic-beamforming.git C:/libs/acbeam
 
 # Linux / macOS
-git clone https://github.com/FATT-Group/acoustic-beamforming.git ~/libs/acbeam
+git clone https://github.com/FAATT-Group/acoustic-beamforming.git ~/libs/acbeam
 ```
 
 ### Using a released version
 
-The `main` branch is the development line. Released versions are git tags (`v1.0.0`, `v1.1.0`, ...) following [Semantic Versioning](https://semver.org) and are listed under [Releases](https://github.com/FATT-Group/acoustic-beamforming/releases) and in [CHANGELOG.md](CHANGELOG.md). For reproducible results, use a release:
+The `main` branch is the development line. Released versions are git tags (`v0.1.0`, `v0.2.0`, ...) following [Semantic Versioning](https://semver.org) and are listed under [Releases](https://github.com/FAATT-Group/acoustic-beamforming/releases) and in [CHANGELOG.md](CHANGELOG.md). For reproducible results, use a release:
 
 ```bash
-git clone https://github.com/FATT-Group/acoustic-beamforming.git ~/libs/acbeam
+git clone https://github.com/FAATT-Group/acoustic-beamforming.git ~/libs/acbeam
 cd ~/libs/acbeam
-git checkout v1.0.0   # replace by the desired release
+git checkout v0.1.0   # replace by the desired release
 ```
 
 ### Registering the path
@@ -490,6 +493,19 @@ Development happens on short-lived branches merged into `main` through pull requ
 
 ---
 
+## Development Status
+
+acbeam is research software under active development. The 0.x series means that the public interfaces and the output file format may still change between releases, as recorded in [CHANGELOG.md](CHANGELOG.md).
+
+| Component | Status |
+|-----------|--------|
+| CSM estimation, conventional beamforming (CBF), PSF normalization, ROI spectra | Verified against the reference implementation of Amaral et al. (2019) and cross-checked against Acoular |
+| Dipole beamforming (`dbf`) and dipole steering vectors | Experimental, not yet validated |
+
+The software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). Users are responsible for verifying that the results are appropriate for their application.
+
+---
+
 ## Citing acbeam
 
 If you use `acbeam` in your research, please cite it. Citation metadata is provided in [CITATION.cff](CITATION.cff) (GitHub shows it under *Cite this repository*). A DOI for each release and the reference of the accompanying article will be added here once available.
@@ -501,7 +517,11 @@ If you use `acbeam` in your research, please cite it. Citation metadata is provi
 | Name | ORCID | Role |
 |------|-------|------|
 | Widmark Kauê Silva Cardoso | [0009-0002-3016-7023](https://orcid.org/0009-0002-3016-7023) | Developer |
-| Filipe Ramos do Amaral | [0000-0003-1158-3216](https://orcid.org/0000-0003-1158-3216) | Supervisor |
+| Filipe Ramos do Amaral | [0000-0003-1158-3216](https://orcid.org/0000-0003-1158-3216) | Co-developer |
+| André Cavalieri | | Supervisor |
+| Tiago Barbosa de Araújo | | Supervisor |
+
+acbeam is developed by the FAATT Group (Flow, Aerodynamics, Aeroacoustics and Transition to Turbulence) at the Instituto Tecnológico de Aeronáutica (ITA), Brazil.
 
 ---
 
@@ -529,4 +549,6 @@ The authors acknowledge the financial support provided by the São Paulo Researc
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+Copyright (c) 2026 Instituto Tecnológico de Aeronáutica (ITA). acbeam is free for academic and other non-commercial use, with or without modification, under the terms in [LICENSE](LICENSE). Modified versions that are redistributed publicly must remain available at no charge under the same terms. Commercial use is not granted by the license: for commercial licensing, contact the authors.
+
+The license is adapted from the license of the [SPOD MATLAB code](https://github.com/SpectralPOD/spod_matlab). The file `+acbeam/+utils/readuff.m` (Primoz Cermelj, MATLAB File Exchange) keeps its original terms.
