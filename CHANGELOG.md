@@ -11,7 +11,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
 ## [Unreleased]
 
-First public release planned as 1.0.0, together with the SoftwareX submission.
+## [0.1.0] - Unreleased
+
+First public release. Research software under active development: the
+conventional beamforming pipeline is validated, dipole beamforming is
+experimental, and interfaces may change within the 0.x series. Released under
+a non-commercial academic license adapted from the SPOD MATLAB license (see
+`LICENSE`), with archival and DOI through Zenodo (`.zenodo.json`).
 
 ### Added
 - Cross-spectral matrix estimation (`acbeam.csm.build`) with Welch averaging

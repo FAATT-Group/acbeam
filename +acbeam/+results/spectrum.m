@@ -70,7 +70,7 @@ function [spec, freq, matFileObj] = spectrum(run_file, cfg, options)
 %   array       (:,3)     microphone positions, used when the PSF is not
 %                         the stored one (default: read from the file
 %                         metadata, required for files written before
-%                         acbeam 1.0.0)
+%                         acbeam 0.1.0)
 %
 % OUTPUT
 %   spec         (:,1) double   frequency spectrum
