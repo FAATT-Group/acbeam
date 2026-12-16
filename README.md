@@ -518,8 +518,8 @@ If you use `acbeam` in your research, please cite it. Citation metadata is provi
 |------|-------|------|
 | Widmark Kauê Silva Cardoso | [0009-0002-3016-7023](https://orcid.org/0009-0002-3016-7023) | Developer |
 | Filipe Ramos do Amaral | [0000-0003-1158-3216](https://orcid.org/0000-0003-1158-3216) | Co-developer |
-| André Cavalieri | | Supervisor |
-| Tiago Barbosa de Araújo | | Supervisor |
+| André Valdetaro Gomes Cavalieri | [0000-0003-4283-0232](https://orcid.org/0000-0003-4283-0232) | Supervisor |
+| Tiago Barbosa de Araújo | [0000-0001-5749-2921](https://orcid.org/0000-0001-5749-2921) | Supervisor |
 
 acbeam is developed by the FAATT Group (Flow, Aerodynamics, Aeroacoustics and Transition to Turbulence) at the Instituto Tecnológico de Aeronáutica (ITA), Brazil.
 
