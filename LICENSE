@@ -31,6 +31,11 @@ provided that the following conditions are met:
 Commercial use is not granted by this license. For commercial licensing,
 contact the authors listed in CITATION.cff and in the README.
 
+These terms apply to all versions of this software, including every
+earlier revision in the repository history. Earlier revisions contain a
+provisional MIT license file, which was a placeholder used during private
+development. It is superseded by this license and grants no rights.
+
 THIS SOFTWARE IS PROVIDED BY ITA AND THE AUTHORS "AS IS" AND ANY EXPRESS
 OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
 WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
