@@ -11,6 +11,8 @@ clear all
 close all
 
 %% 1. Configuration Setup
+cleanup_outputs = true; % Set to false to keep generated files in _example_output/
+
 cfg = acbeam.config();
 cfg.compute.use_gpu = true;
 
@@ -56,18 +58,17 @@ mesh = acbeam.mesh.build(cfg);
 this_dir = fileparts(mfilename('fullpath'));
 if isempty(this_dir), this_dir = pwd; end
 array_file = fullfile(this_dir, 'array24mics.txt');
-if ~isfile(array_file)
-    array_file = fullfile(this_dir, '..', 'validation', 'array24mics.txt');
-end
 opt = detectImportOptions(array_file);
 arrayData = readmatrix(array_file, opt);
 M = size(arrayData, 1);
 
 %% 4. Data Ingestion or Synthetic Source Generation
 % Optional path to an external SCADAS or raw time-series run file:
-run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
+run_file = fullfile(this_dir, 'data', 'run01.mat');
+work_dir = fullfile(this_dir, '_example_output');
+using_external = isfile(run_file);
 
-if isfile(run_file)
+if using_external
     fprintf('Found external measurement file: %s\n', run_file);
     cfg.proc.CSMCalculus = 1;
     active_case = run_file;
@@ -95,8 +96,9 @@ else
         use_gpu=cfg.compute.use_gpu);
     toc;
     
-    % Save synthetic CSM to standard structure in temp directory
-    active_case = fullfile(tempdir, 'synthetic_cbf_demo.mat');
+    % Save synthetic CSM to standard structure inside this example folder
+    if ~isfolder(work_dir), mkdir(work_dir); end
+    active_case = fullfile(work_dir, 'synthetic_cbf_demo.mat');
     acbeam.synthetic.save(active_case, CSM, cfg);
     
     % Load precomputed CSM for beamforming
@@ -115,8 +117,14 @@ fvec = cfg.freqVector;
 figure('Name', 'CBF Acoustic Source Map', 'Color', 'w');
 acbeam.results.map(active_case, cfg, k=int16(k_3000), plot=true, freq_Hz=3000);
 
-if ~isfile(run_file)
+if ~using_external
     hold on;
     plot([start_pt(1), end_pt(1)], [start_pt(2), end_pt(2)], 'r--', 'LineWidth', 2.5);
     legend('Acoustic Map', 'Synthetic Source Line', 'Location', 'northeast');
+end
+
+%% 6. Optional Cleanup
+if cleanup_outputs && ~using_external && isfolder(work_dir)
+    rmdir(work_dir, 's');
+    fprintf('Cleaned up example output folder: %s\n', work_dir);
 end

@@ -257,7 +257,7 @@ When the diagonal of the Cross-Spectral Matrix is removed to mitigate microphone
 
 $$ \text{norm}(n) = \sqrt{\sum_{m \neq m'} A_{m,n} A_{m',n}}$$
 
-To compute this double summation over all off-diagonal products efficiently (reducing the complexity from $\mathcal{O}(M^2)$ to $\mathcal{O}(M)$, `acbeam` uses the following algebraic identity:
+To compute this double summation over all off-diagonal products efficiently (reducing the complexity from $\mathcal{O}(M^2)$ to $\mathcal{O}(M)$), `acbeam` uses the following algebraic identity:
 
 $$ \sum_{m \neq m'} A_m A_{m'} = \left(\sum_{m=1}^M A_m\right)^2 - \sum_{m=1}^M A_m^2 $$
 
@@ -500,7 +500,7 @@ acbeam is research software under active development. The 0.x series means that 
 | Component | Status |
 |-----------|--------|
 | CSM estimation, conventional beamforming (CBF), PSF normalization, ROI spectra | Verified against the reference implementation of Amaral et al. (2019) and cross-checked against Acoular |
-| Dipole beamforming (`dbf`) and dipole steering vectors | Experimental, not yet validated |
+| Dipole beamforming (`dbf`) and dipole steering vectors | Experimental (verified against Liu et al. 2008 simulations, not yet experimentally validated) |
 
 The software is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). Users are responsible for verifying that the results are appropriate for their application.
 

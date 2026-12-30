@@ -13,6 +13,8 @@ clear all
 close all
 
 %% 1. Configuration Object
+cleanup_outputs = true; % Set to false to keep generated files in _example_output/
+
 cfg = acbeam.config();
 cfg.compute.use_gpu = true;
 
@@ -54,19 +56,18 @@ acbeam.config.print(cfg);
 %% 2. Load Array Coordinates
 this_dir = fileparts(mfilename('fullpath'));
 if isempty(this_dir), this_dir = pwd; end
-array_file = fullfile(this_dir, '..', 'validation', 'array24mics.txt');
-if ~isfile(array_file)
-    array_file = fullfile(this_dir, '..', 'algorithms', 'array24mics.txt');
-end
+array_file = fullfile(this_dir, '..', 'algorithms', 'array24mics.txt');
 opt = detectImportOptions(array_file);
 arrayData = readmatrix(array_file, opt);
 mesh = acbeam.mesh.build(cfg);
 
 %% 3. Check External Data or Generate Synthetic Line Source
-run_file = 'E:\Widmark\acbeam-test\ITA-CODE\10ms.mat';
+run_file = fullfile(this_dir, 'data', 'run01.mat');
+work_dir = fullfile(this_dir, '_example_output');
+using_external = isfile(run_file);
 has_ground_truth = false;
 
-if isfile(run_file)
+if using_external
     fprintf('Found external measurement file: %s\n', run_file);
     active_case = run_file;
     
@@ -88,7 +89,8 @@ else
         amplitude=1.0, ...
         use_gpu=cfg.compute.use_gpu);
     
-    active_case = fullfile(tempdir, 'synthetic_results_demo.mat');
+    if ~isfolder(work_dir), mkdir(work_dir); end
+    active_case = fullfile(work_dir, 'synthetic_results_demo.mat');
     acbeam.synthetic.save(active_case, CSM, cfg);
     
     % Compute CBF from the synthetic CSM
@@ -132,4 +134,10 @@ if has_ground_truth
     hold on;
     plot([start_pt(1) end_pt(1)], [start_pt(2) end_pt(2)], 'r--', 'LineWidth', 2.5);
     legend('Acoustic Map', 'Synthetic Source Position');
+end
+
+%% 6. Optional Cleanup
+if cleanup_outputs && ~using_external && isfolder(work_dir)
+    rmdir(work_dir, 's');
+    fprintf('Cleaned up example output folder: %s\n', work_dir);
 end

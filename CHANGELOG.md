@@ -11,7 +11,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-30
 
 First public release. Research software under active development: the
 conventional beamforming pipeline is validated, dipole beamforming is

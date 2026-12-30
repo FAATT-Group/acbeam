@@ -251,5 +251,5 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/matlab,windows,linux,python
-# Figures written by examples/validation/validation.m
-examples/validation/validation_results/
+# Example output directories when cleanup_outputs = false
+examples/**/_example_output/

@@ -7,6 +7,8 @@ clear all
 close all
 
 %% 1. Configuration
+cleanup_outputs = true; % Set to false to keep generated files in _example_output/
+
 cfg = acbeam.config();
 cfg.compute.use_gpu = true;
 
@@ -46,9 +48,6 @@ acbeam.config.print(cfg);
 this_dir = fileparts(mfilename('fullpath'));
 if isempty(this_dir), this_dir = pwd; end
 array_file = fullfile(this_dir, 'array24mics.txt');
-if ~isfile(array_file)
-    array_file = fullfile(this_dir, '..', 'validation', 'array24mics.txt');
-end
 opt = detectImportOptions(array_file);
 arrayData = readmatrix(array_file, opt);
 M = size(arrayData, 1);
@@ -90,7 +89,9 @@ set(gca, 'YDir', 'reverse');
 title(sprintf('Synthetic CSM Slice @ %.1f Hz', fvec(test_k)));
 
 %% 6. Save Synthetic CSM and Run Conventional Beamforming (CBF)
-synthetic_case = fullfile(tempdir, 'synthetic_line_test.mat');
+work_dir = fullfile(this_dir, '_example_output');
+if ~isfolder(work_dir), mkdir(work_dir); end
+synthetic_case = fullfile(work_dir, 'synthetic_line_test.mat');
 acbeam.synthetic.save(synthetic_case, CSM, cfg);
 
 % Generate Scan Mesh
@@ -108,5 +109,11 @@ acbeam.results.map(synthetic_case, cfg, k=int16(k_3000), plot=true, freq_Hz=3000
 hold on;
 plot([start_pt(1) end_pt(1)], [start_pt(2) end_pt(2)], 'r--', 'LineWidth', 2.5);
 legend('Source Map', 'Actual Synthetic Line Position');
+
+%% 7. Optional Cleanup
+if cleanup_outputs && isfolder(work_dir)
+    rmdir(work_dir, 's');
+    fprintf('Cleaned up example output folder: %s\n', work_dir);
+end
 
 fprintf('\nDone! test_synthetic_line completed.\n');
