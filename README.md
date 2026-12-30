@@ -61,18 +61,18 @@ Clone or download the repository to a fixed location on your machine:
 
 ```bash
 # Windows
-git clone https://github.com/FAATT-Group/acoustic-beamforming.git C:/libs/acbeam
+git clone https://github.com/FAATT-Group/acbeam.git C:/libs/acbeam
 
 # Linux / macOS
-git clone https://github.com/FAATT-Group/acoustic-beamforming.git ~/libs/acbeam
+git clone https://github.com/FAATT-Group/acbeam.git ~/libs/acbeam
 ```
 
 ### Using a released version
 
-The `main` branch is the development line. Released versions are git tags (`v0.1.0`, `v0.2.0`, ...) following [Semantic Versioning](https://semver.org) and are listed under [Releases](https://github.com/FAATT-Group/acoustic-beamforming/releases) and in [CHANGELOG.md](CHANGELOG.md). For reproducible results, use a release:
+The `main` branch is the development line. Released versions are git tags (`v0.1.0`, `v0.2.0`, ...) following [Semantic Versioning](https://semver.org) and are listed under [Releases](https://github.com/FAATT-Group/acbeam/releases) and in [CHANGELOG.md](CHANGELOG.md). For reproducible results, use a release:
 
 ```bash
-git clone https://github.com/FAATT-Group/acoustic-beamforming.git ~/libs/acbeam
+git clone https://github.com/FAATT-Group/acbeam.git ~/libs/acbeam
 cd ~/libs/acbeam
 git checkout v0.1.0   # replace by the desired release
 ```

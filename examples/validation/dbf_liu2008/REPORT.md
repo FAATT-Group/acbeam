@@ -126,7 +126,7 @@ Absolute levels are not compared. Liu et al. give them at 1/√(4π) m in 1/3-oc
 ## 7. Reproduce
 
 ```matlab
-addpath('/path/to/acoustic-beamforming');
+addpath('/path/to/acbeam');
 addpath(fullfile(pwd, 'tests'));
 test_dipole_steering
 cd examples/validation/dbf_liu2008
