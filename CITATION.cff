@@ -16,6 +16,14 @@ repository-code: "https://github.com/FAATT-Group/acbeam"
 license-url: "https://github.com/FAATT-Group/acbeam/blob/main/LICENSE"
 version: 0.1.0
 date-released: 2026-12-30
+doi: 10.5281/zenodo.25810926
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25810925
+    description: "Concept DOI (always resolves to the latest release of acbeam)"
+  - type: doi
+    value: 10.5281/zenodo.25810926
+    description: "Version 0.1.0 archived on Zenodo"
 keywords:
   - acoustic beamforming
   - microphone array

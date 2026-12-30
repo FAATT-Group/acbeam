@@ -1,5 +1,8 @@
 # acbeam — Acoustic Beamforming Library for MATLAB
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25810925.svg)](https://doi.org/10.5281/zenodo.25810925)
+[![GitHub release](https://img.shields.io/github/v/release/FAATT-Group/acbeam)](https://github.com/FAATT-Group/acbeam/releases/latest)
+
 A reusable MATLAB library for frequency-domain acoustic beamforming with microphone arrays: conventional beamforming (CBF), dipole beamforming with prescribed orientation (DBF), and the building blocks to add new methods. Designed to be installed once and used across multiple projects without copying code.
 
 > **Note:** acbeam is research software under active development (v0.x). Only the conventional beamforming pipeline has been validated, and interfaces may change between releases. See [Development Status](#development-status). Free for academic and non-commercial use, see [License](#license).
@@ -508,7 +511,12 @@ The software is provided "as is", without warranty of any kind (see [LICENSE](LI
 
 ## Citing acbeam
 
-If you use `acbeam` in your research, please cite it. Citation metadata is provided in [CITATION.cff](CITATION.cff) (GitHub shows it under *Cite this repository*). A DOI for each release and the reference of the accompanying article will be added here once available.
+If you use `acbeam` in your research, please cite it using the Zenodo DOI and the metadata in [CITATION.cff](CITATION.cff) (GitHub shows it under *Cite this repository*):
+
+- **All versions (Concept DOI):** [10.5281/zenodo.25810925](https://doi.org/10.5281/zenodo.25810925)
+- **Version 0.1.0:** [10.5281/zenodo.25810926](https://doi.org/10.5281/zenodo.25810926)
+
+The reference of the accompanying article will be added here once available.
 
 ---
 
